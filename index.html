@@ -312,6 +312,7 @@
           <div class="card quick" onclick="go('asignaciones')">📦 Asignación a vendedores</div>
           <div class="card quick" onclick="go('metasCumplimiento')">🎯 Metas y Cumplimiento</div>
           <div class="card quick" onclick="go('historialVentas')">🧾 Historial de ventas</div>
+          <div class="card quick" onclick="go('historialAbonos')">💰 Historial de abonos</div>
           <div class="card quick" onclick="go('carteraPendiente')">💳 Cartera pendiente</div>
           <div class="card quick" onclick="go('gestionCheques')">🧾 Manejo de cheques</div>
           <div class="card quick" onclick="go('gastos')">💸 Gastos administrativos</div>
@@ -424,6 +425,25 @@
         <p id="chResumen" class="muted" style="font-size:12px" aria-live="polite"></p>
         <div class="table-wrap"><table><thead><tr><th>Fecha recibido</th><th>Venta / origen</th><th>Cliente</th><th>Banco emisor</th><th>N.º cheque</th><th>Titular</th><th>Fecha prevista de cobro</th><th>Valor</th><th>Estado</th><th>Cuenta destino / fechas</th><th>Acciones</th></tr></thead><tbody id="chTabla"></tbody></table></div>
       </div>
+    </section>
+
+    <!-- GMC: historial administrativo de abonos, sin intervenir los módulos de cobranza. -->
+    <section id="historialAbonos" class="section">
+      <div class="card" style="margin-top:14px">
+        <h3>💰 Historial de abonos recibidos</h3>
+        <p class="note">Incluye abonos de facturas a crédito y deudas anteriores. El administrador puede ver todos los abonos recibidos. La edición o el borrado de abonos posteriores exige caja abierta y ausencia de vínculos bancarios o cheques; los abonos iniciales y pagos históricos sin detalle son solo de consulta. Las correcciones conservan evidencia.</p>
+        <div class="toolbar">
+          <div><label>Desde</label><input type="date" id="gmcHADesde" onchange="gmcHistorialAbonosRender()"></div>
+          <div><label>Hasta</label><input type="date" id="gmcHAHasta" onchange="gmcHistorialAbonosRender()"></div>
+          <div style="flex:1 1 190px"><label>Cliente, documento o responsable</label><input type="search" id="gmcHABuscar" placeholder="Buscar abono" oninput="gmcHistorialAbonosRender()"></div>
+          <div><label>Origen</label><select id="gmcHATipo" onchange="gmcHistorialAbonosRender()"><option value="">Todos</option><option value="venta">Ventas a crédito</option><option value="deuda">Deudas anteriores</option></select></div>
+          <button type="button" class="btn btn-light" onclick="gmcHistorialAbonosRender()">Consultar</button>
+        </div>
+        <p id="gmcHAEstado" class="note" aria-live="polite">Esperando autorización y sincronización con Firestore.</p>
+        <p id="gmcHAResumen" class="muted" style="font-size:12px;margin-top:10px"></p>
+        <div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Factura / origen</th><th>Cliente</th><th>Recibido por</th><th>Tipo</th><th>Forma de cobro</th><th>Valor</th><th>Acciones</th></tr></thead><tbody id="gmcHAFilas"></tbody></table></div>
+      </div>
+      <div class="card" style="margin-top:14px"><h3>Historial de ediciones y borrados de abonos</h3><div class="table-wrap"><table><thead><tr><th>Fecha de cambio</th><th>Documento</th><th>Cliente</th><th>Acción</th><th>Motivo</th><th>Importe anterior / posterior</th></tr></thead><tbody id="gmcHAEvidencias"></tbody></table></div></div>
     </section>
 
     <section id="historialVentas" class="section">
@@ -1044,8 +1064,8 @@ function between(fecha,d,h){return (!d||fecha>=d)&&(!h||fecha<=h)}
 // Credenciales de administración independientes de los datos contables.
 // La validación en un HTML estático es una restricción de interfaz, no seguridad de servidor.
 const ADMIN_AUTH_KEY='control_negocio_admin_auth_v1_firebase_pruebas';
-const MODULOS_ADMIN=new Set(['dashboard','administrador','productos','inventario','asignaciones','compras','proveedores','gastos','analisis','cierres','usuarios','respaldoConfig','historialVentas','carteraPendiente','metasCumplimiento','cajaBancos','gestionCheques']);
-const TITULOS_ADMIN={gestionCheques:'🧾 Manejo de cheques',carteraPendiente:'💳 Cartera pendiente',historialVentas:'🧾 Historial de ventas',dashboard:'🏠 Inicio',productos:'📦 Productos',inventario:'🧮 Inventario',asignaciones:'📦 Asignación a vendedores',compras:'🛒 Compras',proveedores:'🚚 Proveedores',gastos:'💸 Gastos administrativos',cajaBancos:'🏦 Caja Bancos',analisis:'🧠 Análisis',cierres:'🔒 Cierre diario',usuarios:'👤 Usuarios y permisos',respaldoConfig:'⚙️ Respaldo y configuración',metasCumplimiento:'🎯 Metas y Cumplimiento'};
+const MODULOS_ADMIN=new Set(['dashboard','administrador','productos','inventario','asignaciones','compras','proveedores','gastos','analisis','cierres','usuarios','respaldoConfig','historialVentas','historialAbonos','carteraPendiente','metasCumplimiento','cajaBancos','gestionCheques']);
+const TITULOS_ADMIN={gestionCheques:'🧾 Manejo de cheques',carteraPendiente:'💳 Cartera pendiente',historialAbonos:'💰 Historial de abonos',historialVentas:'🧾 Historial de ventas',dashboard:'🏠 Inicio',productos:'📦 Productos',inventario:'🧮 Inventario',asignaciones:'📦 Asignación a vendedores',compras:'🛒 Compras',proveedores:'🚚 Proveedores',gastos:'💸 Gastos administrativos',cajaBancos:'🏦 Caja Bancos',analisis:'🧠 Análisis',cierres:'🔒 Cierre diario',usuarios:'👤 Usuarios y permisos',respaldoConfig:'⚙️ Respaldo y configuración',metasCumplimiento:'🎯 Metas y Cumplimiento'};
 let adminAutenticado=false;
 let destinoAdmin='administrador';
 async function hashClaveAdmin(clave,sal){
@@ -5156,7 +5176,7 @@ function gmcMovAbrirFactura(id){
   (v.formaPago==='credito'?historialAbonosCreditoHtml(v):'')+
   '<div class="actions" style="justify-content:flex-end;margin-top:12px"><button type="button" class="btn btn-light" onclick="cerrarModal()">Cerrar</button></div>');
 }
-function renderAll(){renderGmcMovimientosCliente();renderCajaBancos();renderGestionCheques();renderProductos();renderRutas();if(document.getElementById('rutasHistoricas')?.classList.contains('active'))renderRutas('historico');renderCarteraPendiente('cp');renderInventario();renderStockUsuarios();renderPersonas();renderVentas();renderCompras();renderConfig();renderGastos();renderAnalisis();renderMetasCumplimiento();renderCierres();renderMiCierre();renderMisCreditos();renderMisGastosOperativos();prepararVentaRapida();renderAlertaCarteraVentas();renderUsuarios();actualizarSesionUI()}
+function renderAll(){window.gmcHistorialAbonosRender?.();renderGmcMovimientosCliente();renderCajaBancos();renderGestionCheques();renderProductos();renderRutas();if(document.getElementById('rutasHistoricas')?.classList.contains('active'))renderRutas('historico');renderCarteraPendiente('cp');renderInventario();renderStockUsuarios();renderPersonas();renderVentas();renderCompras();renderConfig();renderGastos();renderAnalisis();renderMetasCumplimiento();renderCierres();renderMiCierre();renderMisCreditos();renderMisGastosOperativos();prepararVentaRapida();renderAlertaCarteraVentas();renderUsuarios();actualizarSesionUI()}
 [dashDesde,vDesde,gDesde].forEach(x=>x.value=today().slice(0,8)+'01');[dashHasta,vHasta,gHasta].forEach(x=>x.value=today());cFecha.value=fechaSistemaCierre();
 renderAll();
 // En la etapa 2, el acceso queda bloqueado hasta autenticar en Firebase.
@@ -8972,6 +8992,153 @@ window.gmc18Descargar=()=>{
  if(!gmc18UltimoInforme)return alert('Compare antes las auditorías.');
  try{gmc15Sesion();}catch(e){return alert(e.message);}
  download('GMC_COMPARACION_AUDITORIAS_ETAPA18_'+new Date().toISOString().replace(/[:.]/g,'-')+'.json',JSON.stringify(gmc18UltimoInforme,null,2),'application/json;charset=utf-8');
+};
+
+
+// GMC - módulo administrativo aislado: historial de abonos.
+// Los pagos se consultan de las suscripciones existentes; cambios se envían exclusivamente a Cloud Function.
+const gmcAbonosAdminCallable=httpsCallable(gmcFuncionesVentasAdmin,'gmcCorregirAbonoAdmin',{timeout:100000});
+const gmcHistAbonosClave=()=> 'gmc_hist_abonos_correccion_'+(firebaseAuthGMC.currentUser?.uid||'sin_sesion');
+let gmcHistAbonosEscribiendo=false;
+function gmcHistAbonosAutorizado(){return adminAutenticado&&firebaseRolGMC==='admin'&&!!firebaseAuthGMC.currentUser&&!document.body.classList.contains('sesion-bloqueada');}
+function gmcHistAbonosPendiente(){try{return JSON.parse(localStorage.getItem(gmcHistAbonosClave())||'null')}catch{return null}}
+function gmcHistAbonosDatos(){
+ const filas=[],evidencias=[];
+ const incluir=(origen,documento,abono,indice,serie,cliente,usuario,soloLectura=false)=>{
+  if(!abono||typeof abono!=='object')return;
+  const abonoId=String(abono.id||'');
+  const nombreResponsable=String(abono.usuarioNombre||abono.usuario||
+    cargarUsuarios().find(u=>String(u.id)===String(abono.usuarioId||''))?.usuario||
+    (abono.usuarioId===firebaseAuthGMC.currentUser?.uid&&firebaseRolGMC==='admin'?'ADMINISTRADOR':'')||
+    abono.usuarioId||usuario||'');
+  const clave=JSON.stringify([origen,String(documento.id),abonoId||'sin_id_'+indice]);
+  filas.push({clave,origen,documentoId:String(documento.id),abonoId,fecha:String(abono.fecha||documento.fecha||''),
+    numero:String(serie),cliente:String(cliente||''),usuario:nombreResponsable,
+    forma:String(abono.formaPago||'efectivo'),valor:Number(abono.valor||0),abono,documento,indice,soloLectura});
+ };
+ for(const v of db.ventas||[]){
+  if(v.formaPago!=='credito')continue;
+  const registro=resumenAbonosVentaCredito(v);
+  if(registro.inicial>0){
+   incluir('inicial',v,{fecha:v.fecha,valor:registro.inicial,formaPago:'anticipo',id:'inicial_'+v.id},-1,v.numero||v.id,v.tercero,v.usuarioVenta,true);
+  }
+  if(registro.sinDetalle>0){
+   incluir('inicial',v,{fecha:'',valor:registro.sinDetalle,formaPago:'historico',id:'historico_'+v.id},-2,v.numero||v.id,v.tercero,v.usuarioVenta,true);
+  }
+  (Array.isArray(v.abonosPosteriores)?v.abonosPosteriores:[]).forEach((p,i)=>incluir('venta',v,p,i,v.numero||v.id,v.tercero,v.usuarioVenta,!p?.id));
+ }
+ for(const c of db.clientes||[]){
+  const deuda=c.carteraApertura;
+  if(!deuda)continue;
+  (Array.isArray(deuda.abonos)?deuda.abonos:[]).forEach((p,i)=>incluir('deuda',c,p,i,'DEUDA ANTERIOR',c.nombre,c.vendedorNombre||'',!p?.id));
+ }
+ for(const [origen,grupo] of [['venta',db.ventas||[]],['deuda',db.clientes||[]]])for(const d of grupo){
+  for(const h of Array.isArray(d.historialCorreccionesAbonos)?d.historialCorreccionesAbonos:[]){
+   evidencias.push({...h,documentoId:d.id,numero:origen==='venta'?(d.numero||d.id):'DEUDA ANTERIOR',cliente:origen==='venta'?(d.tercero||''):(d.nombre||'')});
+  }
+ }
+ return {filas,evidencias};
+}
+function gmcHistAbonosBuscar(clave){return gmcHistAbonosDatos().filas.find(r=>r.clave===clave)||null;}
+window.gmcHistorialAbonosRender=()=>{
+ const s=document.getElementById('historialAbonos'),tabla=document.getElementById('gmcHAFilas'),estado=document.getElementById('gmcHAEstado');
+ if(!s||!tabla||!estado||!s.classList.contains('active'))return;
+ if(!gmcHistAbonosAutorizado()){
+  estado.textContent='Acceso exclusivo del administrador Firebase.';
+  tabla.innerHTML='<tr><td colspan="8" class="empty">Sin permisos de administrador.</td></tr>';return;
+ }
+ const lista=gmcHistAbonosDatos(),desde=document.getElementById('gmcHADesde').value,hasta=document.getElementById('gmcHAHasta').value,
+       texto=document.getElementById('gmcHABuscar').value.trim().toLocaleLowerCase('es'),tipo=document.getElementById('gmcHATipo').value;
+ const filtrados=lista.filas.filter(r=>(!desde||r.fecha>=desde)&&(!hasta||r.fecha<=hasta)&&
+   (!texto||[r.numero,r.cliente,r.usuario,r.abonoId].join(' ').toLocaleLowerCase('es').includes(texto))&&
+   (!tipo||(tipo==='venta'?['venta','inicial'].includes(r.origen):r.origen==='deuda')))
+  .sort((a,b)=>b.fecha.localeCompare(a.fecha)||a.numero.localeCompare(b.numero,'es'));
+ const sincronizado=!!gmcVentasListas&&!!gmcMasterListos.clientes;
+ const pendiente=gmcHistAbonosPendiente();
+ estado.innerHTML=(sincronizado?'Abonos cargados de las suscripciones de Firestore.':'Esperando confirmación de Ventas y Clientes desde Firestore. No realice correcciones todavía.')+
+  (pendiente?' <strong>⚠️ Existe una corrección pendiente de confirmación.</strong> <button type="button" class="btn btn-warning" onclick="gmcHistAbonosReintentar()">Comprobar y reintentar</button>':'');
+ const total=filtrados.reduce((a,r)=>a+(Number.isFinite(r.valor)?r.valor:0),0);
+ document.getElementById('gmcHAResumen').textContent=`${filtrados.length} abono(s) encontrados · Total registrado: ${money(total)}. Las correcciones no realizan transferencias ni reembolsos físicos.`;
+ tabla.innerHTML=filtrados.map(r=>`<tr><td>${esc(r.fecha||'—')}</td><td>${esc(r.numero)}</td><td>${esc(r.cliente)}</td><td>${esc(r.usuario||'—')}</td><td>${esc(r.origen==='deuda'?'Deuda anterior':r.origen==='inicial'?'Abono inicial':'Venta a crédito')}</td><td>${esc(r.forma)}</td><td><b>${money(r.valor)}</b></td><td><div class="actions" style="gap:4px;flex-wrap:nowrap"><button type="button" class="btn btn-light" title="Ver abono" data-clave="${esc(r.clave)}" onclick="gmcHistAbonosVer(this.dataset.clave)">👁️</button>${r.soloLectura?'':`<button type="button" class="btn btn-light" title="Editar abono" data-clave="${esc(r.clave)}" onclick="gmcHistAbonosEditar(this.dataset.clave)">✏️</button><button type="button" class="btn btn-light danger" title="Borrar abono" data-clave="${esc(r.clave)}" onclick="gmcHistAbonosBorrar(this.dataset.clave)">🗑️</button>`}</div></td></tr>`).join('')||'<tr><td colspan="8" class="empty">No se encontraron abonos.</td></tr>';
+ const evid=document.getElementById('gmcHAEvidencias');
+ if(evid)evid.innerHTML=lista.evidencias.slice().sort((a,b)=>String(b.fechaOperacion||'').localeCompare(String(a.fechaOperacion||''))).map(h=>`<tr><td>${esc(h.fechaOperacion||'—')}</td><td>${esc(h.numero||'—')}</td><td>${esc(h.cliente||'—')}</td><td>${esc(h.tipo==='borrar'?'Borrado':'Edición')}</td><td>${esc(h.motivo||'—')}</td><td>${money(h.importeAntes||0)} → ${h.tipo==='borrar'?'Anulado':money(h.importeDespues||0)}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">No existen correcciones registradas.</td></tr>';
+};
+window.gmcHistAbonosVer=clave=>{
+ if(!gmcHistAbonosAutorizado())return;
+ const r=gmcHistAbonosBuscar(clave);if(!r)return alert('No se encontró el abono.');
+ openModal('Detalle del abono',`<p><b>Fecha:</b> ${esc(r.fecha)}<br><b>Cliente:</b> ${esc(r.cliente)}<br><b>Documento:</b> ${esc(r.numero)}<br><b>Registrado por:</b> ${esc(r.usuario||'—')}<br><b>Forma de cobro:</b> ${esc(r.forma)}<br><b>Importe recibido:</b> ${money(r.valor)}<br><b>ID de abono:</b> ${esc(r.abonoId)}</p>${r.forma==='mixto'?`<p><b>Efectivo:</b> ${money(r.abono.pagoEfectivo)} · <b>Transferencia:</b> ${money(r.abono.pagoTransferencia)}</p>`:''}${r.forma==='cheque'?`<p><b>Banco:</b> ${esc(r.abono.bancoCheque||'—')} · <b>Número:</b> ${esc(r.abono.numeroCheque||'—')}<br><b>Titular:</b> ${esc(r.abono.titularCheque||'—')} · <b>Previsto:</b> ${esc(r.abono.fechaCobroCheque||'—')}</p>`:''}<p class="note">${r.soloLectura?'El abono inicial forma parte de la venta original y se muestra solo para consulta.':'Las correcciones quedan registradas en el historial de evidencias; las cajas cerradas no pueden modificarse.'}</p><button class="btn btn-light" onclick="cerrarModal()">Cerrar</button>`);
+};
+function gmcHistAbonosVerificarAccion(r){
+ if(!gmcHistAbonosAutorizado())throw Error('Acceso exclusivo del administrador Firebase.');
+ if(!navigator.onLine||!gmcVentasListas||!gmcMasterListos.clientes||!gmcCierresListos)throw Error('Espere la sincronización de Ventas, Clientes y Cierres con el servidor.');
+ if(gmcHistAbonosPendiente()||gmcHistAbonosEscribiendo)throw Error('Existe una corrección pendiente; debe comprobarla antes.');
+ if(!r||r.soloLectura||!r.abonoId)throw Error('Este abono no es editable desde el módulo.');
+ if(r.abono.formaPago==='cheque'||(r.origen==='venta'&&(r.documento.abonosPosteriores||[]).some(a=>a.formaPago==='cheque')))
+  throw Error('El documento tiene cheques asociados. Su corrección exige conservar las referencias de Caja Bancos.');
+}
+window.gmcHistAbonosMetodo=()=>{
+ const s=document.getElementById('gmcHAMetodo');
+ const f=document.getElementById('gmcHAMixto');
+ if(f&&s)f.style.display=s.value==='mixto'?'':'none';
+};
+window.gmcHistAbonosEditar=clave=>{
+ try{
+  const r=gmcHistAbonosBuscar(clave);gmcHistAbonosVerificarAccion(r);
+  openModal('Editar abono de '+r.cliente,`<p class="note">Documento ${esc(r.numero)} · Fecha ${esc(r.fecha)}. La fecha, el responsable y el identificador originales se conservan. Solo se permite ajustar el importe y la forma de cobro con caja abierta y sin cheques.</p><div class="row"><div class="c6"><label>Importe del abono ($)</label><input id="gmcHAValor" type="number" step="0.01" min="0.01" value="${r.valor}"></div><div class="c6"><label>Forma de cobro</label><select id="gmcHAMetodo" onchange="gmcHistAbonosMetodo()"><option value="efectivo" ${r.forma==='efectivo'?'selected':''}>Efectivo</option><option value="transferencia" ${r.forma==='transferencia'?'selected':''}>Transferencia</option><option value="mixto" ${r.forma==='mixto'?'selected':''}>Mixto</option></select></div><div class="c12" id="gmcHAMixto" style="display:${r.forma==='mixto'?'':'none'}"><div class="row"><div class="c6"><label>Efectivo ($)</label><input id="gmcHAEfectivo" type="number" min="0.01" step="0.01" value="${r.forma==='mixto'?(r.abono.pagoEfectivo||''):''}"></div><div class="c6"><label>Transferencia ($)</label><input id="gmcHATransferencia" type="number" min="0.01" step="0.01" value="${r.forma==='mixto'?(r.abono.pagoTransferencia||''):''}"></div></div></div><div class="c12"><label>Motivo obligatorio</label><input id="gmcHAMotivo" maxlength="250" placeholder="Explique la corrección"></div></div><div class="actions" style="justify-content:flex-end;margin-top:14px"><button type="button" class="btn btn-light" onclick="cerrarModal()">Cancelar</button><button type="button" class="btn btn-success" data-clave="${esc(clave)}" onclick="gmcHistAbonosConfirmarEditar(this.dataset.clave)">Guardar corrección</button></div>`);
+ }catch(e){alert(e.message||String(e));}
+};
+window.gmcHistAbonosBorrar=clave=>{
+ try{
+  const r=gmcHistAbonosBuscar(clave);gmcHistAbonosVerificarAccion(r);
+  openModal('Borrar abono de '+r.cliente,`<p><b>Documento:</b> ${esc(r.numero)} · <b>Fecha:</b> ${esc(r.fecha)} · <b>Abono:</b> ${money(r.valor)}</p><p class="note">Esta acción quita el abono del saldo de la factura o deuda y conserva evidencia de su borrado. El saldo por cobrar aumentará en ${money(r.valor)}. No se realiza ninguna devolución física de dinero.</p><label>Motivo obligatorio de borrado</label><input id="gmcHAMotivo" maxlength="250" placeholder="Indique por qué debe anularse el abono"><div class="actions" style="justify-content:flex-end;margin-top:14px"><button type="button" class="btn btn-light" onclick="cerrarModal()">Cancelar</button><button type="button" class="btn btn-danger" data-clave="${esc(clave)}" onclick="gmcHistAbonosConfirmarBorrar(this.dataset.clave)">Confirmar borrado</button></div>`);
+ }catch(e){alert(e.message||String(e));}
+};
+async function gmcHistAbonosEnviar(p){
+ if(p.uid!==firebaseAuthGMC.currentUser?.uid)throw Error('La corrección pendiente pertenece a otra sesión.');
+ if(gmcHistAbonosEscribiendo)return;
+ gmcHistAbonosEscribiendo=true;
+ try{
+  const respuesta=await gmcAbonosAdminCallable(p.datos);
+  if(respuesta.data?.confirmada!==true)throw Error('El servidor no confirmó la corrección.');
+  localStorage.removeItem(gmcHistAbonosClave());cerrarModal();gmcHistorialAbonosRender();
+  alert(respuesta.data.repetida?'La corrección ya estaba registrada. No se duplicó.':'Abono corregido en Firestore. Nuevo saldo: '+money(respuesta.data.saldo));
+ }catch(e){
+  const codigo=String(e.code||'');
+  if(['functions/failed-precondition','functions/invalid-argument','functions/permission-denied','functions/unauthenticated','functions/not-found','functions/aborted','functions/already-exists'].includes(codigo))localStorage.removeItem(gmcHistAbonosClave());
+  alert('No se pudo confirmar la corrección: '+(e.message||mensajeFirebaseGMC(e))+(gmcHistAbonosPendiente()?' Conserve la operación pendiente y utilice «Comprobar y reintentar»; no repita con otro identificador.':''));
+ }finally{gmcHistAbonosEscribiendo=false;gmcHistorialAbonosRender();}
+}
+async function gmcHistAbonosConfirmar(clave,tipo){
+ try{
+  const r=gmcHistAbonosBuscar(clave);gmcHistAbonosVerificarAccion(r);
+  const motivo=String(document.getElementById('gmcHAMotivo')?.value||'').trim();
+  if(!motivo||motivo.length>250)throw Error('Ingrese un motivo obligatorio de hasta 250 caracteres.');
+  const datos={operacionId:gmcIdVentaSeguro(),origen:r.origen,documentoId:r.documentoId,abonoId:r.abonoId,tipo,motivo,
+    revision:Number(r.origen==='venta'?r.documento.revision||0:r.documento.revisionCorreccionAbonos||0),
+    esperadoValor:r.valor,esperadoForma:r.forma};
+  if(tipo==='editar'){
+   const valor=Number(document.getElementById('gmcHAValor')?.value),formaPago=document.getElementById('gmcHAMetodo')?.value;
+   if(!Number.isFinite(valor)||valor<=0||Math.abs(Math.round(valor*100)/100-valor)>0.000001)throw Error('Ingrese un importe válido de hasta dos decimales.');
+   datos.valor=valor;datos.formaPago=formaPago;
+   if(formaPago==='mixto'){
+    datos.pagoEfectivo=Number(document.getElementById('gmcHAEfectivo')?.value);
+    datos.pagoTransferencia=Number(document.getElementById('gmcHATransferencia')?.value);
+    if(!Number.isFinite(datos.pagoEfectivo)||!Number.isFinite(datos.pagoTransferencia)||datos.pagoEfectivo<=0||datos.pagoTransferencia<=0||
+      Math.round(datos.pagoEfectivo*100)+Math.round(datos.pagoTransferencia*100)!==Math.round(valor*100))throw Error('La suma del pago mixto debe coincidir con el importe.');
+   }
+  }
+  if(!confirm((tipo==='borrar'?'¿Borrar':'¿Editar')+' el abono '+money(r.valor)+' de '+r.cliente+'? El servidor ajustará el saldo y conservará la evidencia.'))return;
+  const pendiente={uid:firebaseAuthGMC.currentUser.uid,datos};
+  localStorage.setItem(gmcHistAbonosClave(),JSON.stringify(pendiente));
+  await gmcHistAbonosEnviar(pendiente);
+ }catch(e){alert(e.message||String(e));}
+}
+window.gmcHistAbonosConfirmarEditar=clave=>gmcHistAbonosConfirmar(clave,'editar');
+window.gmcHistAbonosConfirmarBorrar=clave=>gmcHistAbonosConfirmar(clave,'borrar');
+window.gmcHistAbonosReintentar=async()=>{
+ if(!gmcHistAbonosAutorizado()||!navigator.onLine)return alert('Inicie como administrador con conexión.');
+ const p=gmcHistAbonosPendiente();if(!p)return alert('No hay corrección pendiente.');
+ await gmcHistAbonosEnviar(p);
 };
 
 </script>
