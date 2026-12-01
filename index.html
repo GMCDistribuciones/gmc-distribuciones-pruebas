@@ -3972,8 +3972,8 @@ const bancoImporteValido=n=>Number.isFinite(n)&&n>0&&Math.abs(n*100-Math.round(n
 function bancoSaldoCuenta(id){
  const c=(db.cuentasBancarias||[]).find(x=>x.id===id);if(!c)return 0;
  const movimientos=(db.movimientosBancarios||[]).filter(x=>x.cuentaId===id);
- const ingresos=movimientos.filter(x=>x.tipo!=='traspaso_salida').reduce((s,x)=>s+bancoCentavos(x.valor),0);
- const traspasosEnviados=movimientos.filter(x=>x.tipo==='traspaso_salida').reduce((s,x)=>s+bancoCentavos(x.valor),0);
+ const ingresos=movimientos.filter(x=>x.tipo!=='traspaso_salida'&&x.tipo!=='reversion_venta').reduce((s,x)=>s+bancoCentavos(x.valor),0);
+ const traspasosEnviados=movimientos.filter(x=>x.tipo==='traspaso_salida'||x.tipo==='reversion_venta').reduce((s,x)=>s+bancoCentavos(x.valor),0);
  const gastos=(db.gastos||[]).filter(x=>x.cuentaBancariaId===id).reduce((s,x)=>s+bancoCentavos(x.valor),0);
  return (bancoCentavos(c.saldoInicial)+ingresos-traspasosEnviados-gastos)/100;
 }
@@ -4221,14 +4221,14 @@ function renderCajaBancos(){
  const cuenta=cuentas.find(c=>c.id===selector.value);
  if(!cuenta){resumen.innerHTML='';tabla.innerHTML='<tr><td colspan="6" class="empty">Sin cuentas bancarias registradas.</td></tr>';return}
  const movs=(db.movimientosBancarios||[]).filter(m=>m.cuentaId===cuenta.id);
- const ingresos=movs.filter(m=>m.tipo!=='traspaso_salida').map(m=>({...m,ingreso:bancoCentavos(m.valor),egreso:0,orden:1}));
- const traspasosEnviados=movs.filter(m=>m.tipo==='traspaso_salida').map(m=>({...m,ingreso:0,egreso:bancoCentavos(m.valor),orden:2}));
+ const ingresos=movs.filter(m=>m.tipo!=='traspaso_salida'&&m.tipo!=='reversion_venta').map(m=>({...m,ingreso:bancoCentavos(m.valor),egreso:0,orden:1}));
+ const traspasosEnviados=movs.filter(m=>m.tipo==='traspaso_salida'||m.tipo==='reversion_venta').map(m=>({...m,ingreso:0,egreso:bancoCentavos(m.valor),orden:2}));
  const gastos=(db.gastos||[]).filter(g=>g.cuentaBancariaId===cuenta.id).map(g=>({id:g.id,fecha:g.fecha,tipo:'gasto',descripcion:g.categoria+' · '+g.concepto,referencia:g.documento||g.tercero||'',ingreso:0,egreso:bancoCentavos(g.valor),orden:3}));
  const ordenados=[...ingresos,...traspasosEnviados,...gastos].sort((a,b)=>String(a.fecha||'').localeCompare(String(b.fecha||''))||a.orden-b.orden||String(a.id).localeCompare(String(b.id)));
  const totIngreso=ingresos.reduce((s,m)=>s+m.ingreso,0),totEgreso=gastos.reduce((s,m)=>s+m.egreso,0),totTraspasosSalida=traspasosEnviados.reduce((s,m)=>s+m.egreso,0);
- resumen.innerHTML=`<div class="grid g4"><div class="card kpi"><small>Saldo inicial</small><strong>${money(cuenta.saldoInicial)}</strong></div><div class="card kpi"><small>Depósitos e ingresos internos</small><strong>${money(totIngreso/100)}</strong></div><div class="card kpi"><small>Gastos y traspasos enviados</small><strong>${money((totEgreso+totTraspasosSalida)/100)}</strong></div><div class="card kpi"><small>Saldo actual</small><strong>${money(bancoSaldoCuenta(cuenta.id))}</strong></div></div>`;
+ resumen.innerHTML=`<div class="grid g4"><div class="card kpi"><small>Saldo inicial</small><strong>${money(cuenta.saldoInicial)}</strong></div><div class="card kpi"><small>Depósitos e ingresos internos</small><strong>${money(totIngreso/100)}</strong></div><div class="card kpi"><small>Gastos, traspasos y reversiones</small><strong>${money((totEgreso+totTraspasosSalida)/100)}</strong></div><div class="card kpi"><small>Saldo actual</small><strong>${money(bancoSaldoCuenta(cuenta.id))}</strong></div></div>`;
  let saldo=bancoCentavos(cuenta.saldoInicial);
- tabla.innerHTML=ordenados.map(m=>{saldo+=m.ingreso-m.egreso;const tipo=m.tipo==='traspaso_salida'?'Transferencia enviada':m.tipo==='traspaso_entrada'?'Transferencia recibida':m.tipo==='gasto'?'Gasto administrativo':m.tipo==='transferencia_venta'?'Transferencia venta / abono':m.tipo==='cheque_efectivizado'?'Cheque efectivizado':'Depósito';return `<tr><td>${esc(m.fecha)}</td><td>${tipo}</td><td>${esc(m.descripcion||'')}${m.referencia?'<br><small>'+esc(m.referencia)+'</small>':''}</td><td>${m.ingreso?money(m.ingreso/100):'—'}</td><td>${m.egreso?money(m.egreso/100):'—'}</td><td><b>${money(saldo/100)}</b></td></tr>`}).join('')||'<tr><td colspan="6" class="empty">Sin movimientos. El saldo corresponde al saldo inicial.</td></tr>';
+ tabla.innerHTML=ordenados.map(m=>{saldo+=m.ingreso-m.egreso;const tipo=m.tipo==='traspaso_salida'?'Transferencia enviada':m.tipo==='traspaso_entrada'?'Transferencia recibida':m.tipo==='gasto'?'Gasto administrativo':m.tipo==='reversion_venta'?'Reversión de venta anulada':m.tipo==='transferencia_venta'?'Transferencia venta / abono':m.tipo==='cheque_efectivizado'?'Cheque efectivizado':'Depósito';return `<tr><td>${esc(m.fecha)}</td><td>${tipo}</td><td>${esc(m.descripcion||'')}${m.referencia?'<br><small>'+esc(m.referencia)+'</small>':''}</td><td>${m.ingreso?money(m.ingreso/100):'—'}</td><td>${m.egreso?money(m.egreso/100):'—'}</td><td><b>${money(saldo/100)}</b></td></tr>`}).join('')||'<tr><td colspan="6" class="empty">Sin movimientos. El saldo corresponde al saldo inicial.</td></tr>';
 }
 
 function modalGasto(){
@@ -6358,6 +6358,8 @@ window.gmcGuardarDocumentoVentaFirebase=async()=>{
 // Corrección administrativa de ventas ya registradas (Cloud Function autenticada).
 // Solo la función del servidor cambia ventas, asignaciones, productos y auditoría.
 const gmcEditarVentaCallable=httpsCallable(gmcFuncionesVentasAdmin,'gmcCorregirVentaAdmin',{timeout:100000});
+// Anulación con reversión de registro bancario interno: aislada de la edición de ventas.
+const gmcAnularVentaBancoInternoCallable=httpsCallable(gmcFuncionesVentasAdmin,'gmcAnularVentaBancoInternoAdmin',{timeout:100000});
 const gmcCorrecClave=()=> 'gmc_correccion_venta_admin_'+(firebaseAuthGMC.currentUser?.uid||'sin_sesion');
 let gmcCorreccionVentaEnCurso=false;
 function gmcCorreccionPendiente(){try{return JSON.parse(localStorage.getItem(gmcCorrecClave())||'null');}catch{return null;}}
@@ -6382,7 +6384,8 @@ async function gmcCorrecEjecutarPendiente(p){
  if(gmcCorreccionVentaEnCurso)return;
  gmcCorreccionVentaEnCurso=true;
  try{
-  const r=await gmcEditarVentaCallable(p.datos);
+  const callable=p.datos?.tipo==='eliminar'&&p.datos?.bancoInterno===true?gmcAnularVentaBancoInternoCallable:gmcEditarVentaCallable;
+  const r=await callable(p.datos);
   if(r.data?.confirmada!==true)throw Error('La función no confirmó la operación.');
   localStorage.removeItem(gmcCorrecClave());gmcPintarCorreccionPendiente();cerrarModal();
   alert(r.data.repetida?'Operación anterior confirmada sin repetir movimientos.':'Corrección de la factura '+(r.data.numero||p.numero)+' confirmada en Firestore. Inventario y evidencia actualizados de forma atómica.');
@@ -6421,8 +6424,10 @@ window.gmcAbrirAnulacionVentaAdmin=id=>{
  try{
   gmcCorreccionExigir();
   const v=db.ventas.find(x=>x.id===id);if(!v||v.etapaFirebase!=='etapa5'||esDevuelta(id))throw Error('Factura no disponible para anulación.');
-  const efectivo=v.formaPago==='efectivo';
-  openModal('Anular venta '+(v.numero||'S/N'),`<p><strong>Factura:</strong> ${esc(v.numero)} · <strong>Fecha:</strong> ${esc(v.fecha)}<br><strong>Vendedor:</strong> ${esc(v.usuarioVenta)}<br><strong>Cliente:</strong> ${esc(v.tercero)}<br><strong>Importe:</strong> ${money(v.total)}</p><p class="note">La factura conservará su número y quedará ANULADA, con auditoría. Solo se revierte stock a su origen exacto y se excluyen sus importes de los reportes vigentes. No se modifican cierres confirmados ni se realizan devoluciones bancarias automáticas.</p><label>Motivo obligatorio de anulación</label><input id="gmcVtaMotivoBaja" maxlength="250" placeholder="Indique la razón">${efectivo?'<label style="margin-top:12px"><input type="checkbox" id="gmcVtaEfectivoDevuelto" style="width:auto"> Confirmo que ya devolví al cliente el efectivo recibido; el aplicativo no realiza pagos físicos.</label>':''}<div class="actions" style="justify-content:flex-end;margin-top:16px"><button type="button" class="btn btn-light" onclick="cerrarModal()">Cancelar</button><button type="button" class="btn btn-danger" onclick="gmcConfirmarAnulacionVentaAdmin('${esc(id)}')">Confirmar anulación</button></div>`);
+  const efectivo=v.formaPago==='efectivo'||v.formaPago==='mixto';
+  const bancoInterno=['transferencia','mixto'].includes(v.formaPago);
+  const nota=bancoInterno?'La factura quedará ANULADA y se revertirá en Caja Bancos únicamente el ingreso interno vinculado, si ya fue registrado. Los productos regresarán a su origen comprobado en Firestore: para ventas del vendedor, exclusivamente a sus asignaciones, sin aumentar el stock central. No se hacen devoluciones en bancos reales ni se modifican cierres confirmados.':'La factura conservará su número y quedará ANULADA, con auditoría. Solo se revierte stock a su origen exacto y se excluyen sus importes de los reportes vigentes. No se modifican cierres confirmados ni se realizan devoluciones bancarias automáticas.';
+  openModal('Anular venta '+(v.numero||'S/N'),`<p><strong>Factura:</strong> ${esc(v.numero)} · <strong>Fecha:</strong> ${esc(v.fecha)}<br><strong>Vendedor:</strong> ${esc(v.usuarioVenta)}<br><strong>Cliente:</strong> ${esc(v.tercero)}<br><strong>Importe:</strong> ${money(v.total)}</p><p class="note">${nota}</p><label>Motivo obligatorio de anulación</label><input id="gmcVtaMotivoBaja" maxlength="250" placeholder="Indique la razón">${efectivo?'<label style="margin-top:12px"><input type="checkbox" id="gmcVtaEfectivoDevuelto" style="width:auto"> Confirmo la devolución física de la parte recibida en efectivo; el aplicativo no realiza pagos físicos.</label>':''}${bancoInterno?'<label style="margin-top:12px"><input type="checkbox" id="gmcVtaBancoInternoConfirmado" style="width:auto"> Confirmo que revisé el cobro bancario INTERNO y autorizo el asiento de reversión si ya existe un depósito vinculado. Esta acción no mueve dinero en bancos reales.</label><label style="margin-top:12px">Contraseña Firebase del administrador</label><input id="gmcVtaClaveBanco" type="password" autocomplete="current-password" placeholder="Contraseña actual">':''}<div class="actions" style="justify-content:flex-end;margin-top:16px"><button type="button" class="btn btn-light" onclick="cerrarModal()">Cancelar</button><button type="button" class="btn btn-danger" onclick="gmcConfirmarAnulacionVentaAdmin('${esc(id)}')">Confirmar anulación</button></div>`);
  }catch(e){alert(e.message||mensajeFirebaseGMC(e));}
 };
 window.gmcConfirmarAnulacionVentaAdmin=async id=>{
@@ -6430,9 +6435,13 @@ window.gmcConfirmarAnulacionVentaAdmin=async id=>{
   gmcCorreccionExigir();const v=db.ventas.find(x=>x.id===id);if(!v||esDevuelta(id))throw Error('La factura ya no está vigente.');
   const motivo=String(document.getElementById('gmcVtaMotivoBaja')?.value||'').trim();
   if(!motivo||motivo.length>250)throw Error('Ingrese un motivo de hasta 250 caracteres.');
-  if(v.formaPago==='efectivo'&&!document.getElementById('gmcVtaEfectivoDevuelto')?.checked)throw Error('Confirme expresamente la devolución del efectivo al cliente.');
+  const bancoInterno=['transferencia','mixto'].includes(v.formaPago);
+  const tieneEfectivo=v.formaPago==='efectivo'||v.formaPago==='mixto';
+  if(tieneEfectivo&&!document.getElementById('gmcVtaEfectivoDevuelto')?.checked)throw Error('Confirme expresamente la devolución de la parte en efectivo al cliente.');
+  if(bancoInterno&&!document.getElementById('gmcVtaBancoInternoConfirmado')?.checked)throw Error('Confirme la reversión del movimiento de Caja Bancos interno.');
   if(!confirm('¿ANULAR la factura '+v.numero+'? Se excluirá de importes y se repondrán las unidades originales; la factura seguirá registrada como ANULADA.'))return;
-  const datos={operacionId:gmcIdVentaSeguro(),ventaId:id,tipo:'eliminar',revision:Number(v.revision||0),motivo,devolucionEfectivoConfirmada:v.formaPago==='efectivo'};
+  if(bancoInterno)await gmcCorrecReautenticar(document.getElementById('gmcVtaClaveBanco')?.value||'');
+  const datos={operacionId:gmcIdVentaSeguro(),ventaId:id,tipo:'eliminar',revision:Number(v.revision||0),motivo,devolucionEfectivoConfirmada:tieneEfectivo,bancoInterno,devolucionBancoInternoConfirmada:bancoInterno};
   const p={adminUid:firebaseAuthGMC.currentUser.uid,ventaId:id,numero:v.numero,datos};
   localStorage.setItem(gmcCorrecClave(),JSON.stringify(p));gmcPintarCorreccionPendiente();await gmcCorrecEjecutarPendiente(p);
  }catch(e){alert(e.message||mensajeFirebaseGMC(e));}
@@ -7784,6 +7793,15 @@ async function gmcBancoAplicarPendiente(p){
   const col=p.tipo==='cuenta'?'cuentasBancarias':p.tipo==='gasto'?'gastosAdministrativos':'movimientosBancarios',ref=doc(firestoreGMC,col,p.registro.id);
   const resultado=await runTransaction(firestoreGMC,async tx=>{
    const ya=await tx.get(ref);
+   if(p.tipo==='movimiento'&&p.registro.tipo==='transferencia_venta'&&p.registro.origenId?.startsWith('venta:')){
+    const idVenta=p.registro.origenId.slice(6);
+    if(!idVenta||idVenta.includes('/'))throw Error('Referencia de venta bancaria inválida.');
+    const ventaBanco=await tx.get(doc(firestoreGMC,'ventas',idVenta));
+    if(!ventaBanco.exists()||ventaBanco.data().anulada===true||ventaBanco.data().estado==='anulada')throw Error('La venta fue anulada o ya no existe: no se registró el depósito interno.');
+    const vb=ventaBanco.data();
+    const esperado=vb.formaPago==='transferencia'?bancoCentavos(vb.total):vb.formaPago==='mixto'?bancoCentavos(vb.pagoTransferencia):0;
+    if(esperado<=0||esperado!==bancoCentavos(p.registro.valor))throw Error('La transferencia cambió desde que se seleccionó: revise la venta.');
+   }
    if(ya.exists()){
     const a=ya.data(),b=p.registro;
     if(a.id!==b.id|| (p.tipo==='cuenta'? (a.banco!==b.banco||a.nombre!==b.nombre||a.saldoInicial!==b.saldoInicial) : p.tipo==='gasto'?(a.valor!==b.valor||a.cuentaBancariaId!==b.cuentaBancariaId||a.fecha!==b.fecha||a.concepto!==b.concepto) : (a.cuentaId!==b.cuentaId||a.valor!==b.valor||a.tipo!==b.tipo||a.origenId!==b.origenId)))throw Error('El identificador ya está utilizado por otra operación. No se realizará ninguna escritura.');
@@ -8715,7 +8733,7 @@ function gmc17Auditar(colecciones, unicos={}) {
     const cid=String(m.cuentaId||''),v=num(m.valor);
     if(!cuentas.has(cid))marcar('critica','MOVIMIENTO_CUENTA_AUSENTE','movimientosBancarios',id,'El movimiento bancario referencia una cuenta inexistente.');
     if(!Number.isFinite(v)||v<=0)marcar('critica','MOVIMIENTO_IMPORTE_INVALIDO','movimientosBancarios',id,'El ingreso bancario debe ser positivo.');
-    if(cuentas.has(cid)&&Number.isFinite(v))saldoPorCuenta.get(cid).ingresos+=v;
+    if(cuentas.has(cid)&&Number.isFinite(v))saldoPorCuenta.get(cid).ingresos+=(m.tipo==='reversion_venta'?-v:v);
     const origen=String(m.origenId||'').trim();
     if(origen){if(idsOrigen.has(origen))marcar('critica','ORIGEN_BANCARIO_REPETIDO','movimientosBancarios',id,'Existe otro movimiento con el mismo origenId: '+idsOrigen.get(origen)+'.');else idsOrigen.set(origen,id);}
   }
