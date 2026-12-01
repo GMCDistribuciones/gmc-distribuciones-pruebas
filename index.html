@@ -442,6 +442,7 @@
         <p id="gmcHAEstado" class="note" aria-live="polite">Esperando autorización y sincronización con Firestore.</p>
         <p id="gmcHAResumen" class="muted" style="font-size:12px;margin-top:10px"></p>
         <div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Factura / origen</th><th>Cliente</th><th>Recibido por</th><th>Tipo</th><th>Forma de cobro</th><th>Valor</th><th>Acciones</th></tr></thead><tbody id="gmcHAFilas"></tbody></table></div>
+        <div id="gmcHAPaginacion" class="actions" style="margin-top:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px" aria-live="polite"></div>
       </div>
       <div class="card" style="margin-top:14px"><h3>Historial de ediciones y borrados de abonos</h3><div class="table-wrap"><table><thead><tr><th>Fecha de cambio</th><th>Documento</th><th>Cliente</th><th>Acción</th><th>Motivo</th><th>Importe anterior / posterior</th></tr></thead><tbody id="gmcHAEvidencias"></tbody></table></div></div>
     </section>
@@ -9000,6 +9001,18 @@ window.gmc18Descargar=()=>{
 const gmcAbonosAdminCallable=httpsCallable(gmcFuncionesVentasAdmin,'gmcCorregirAbonoAdmin',{timeout:100000});
 const gmcHistAbonosClave=()=> 'gmc_hist_abonos_correccion_'+(firebaseAuthGMC.currentUser?.uid||'sin_sesion');
 let gmcHistAbonosEscribiendo=false;
+// Paginación exclusiva de la tabla de abonos; no modifica Firestore ni las acciones existentes.
+const gmcHistAbonosPorPagina=25;
+let gmcHistAbonosPagina=1;
+let gmcHistAbonosTotalPaginas=1;
+let gmcHistAbonosFiltrosPrevios=null;
+window.gmcHistAbonosCambiarPagina=paso=>{
+ const destino=gmcHistAbonosPagina+Number(paso);
+ if(!Number.isInteger(destino)||destino<1||destino>gmcHistAbonosTotalPaginas)return;
+ gmcHistAbonosPagina=destino;
+ window.gmcHistorialAbonosRender();
+ document.getElementById('gmcHAFilas')?.closest('.table-wrap')?.scrollIntoView({behavior:'auto',block:'start'});
+};
 function gmcHistAbonosAutorizado(){return adminAutenticado&&firebaseRolGMC==='admin'&&!!firebaseAuthGMC.currentUser&&!document.body.classList.contains('sesion-bloqueada');}
 function gmcHistAbonosPendiente(){try{return JSON.parse(localStorage.getItem(gmcHistAbonosClave())||'null')}catch{return null}}
 function gmcHistAbonosDatos(){
@@ -9053,13 +9066,25 @@ window.gmcHistorialAbonosRender=()=>{
    (!texto||[r.numero,r.cliente,r.usuario,r.abonoId].join(' ').toLocaleLowerCase('es').includes(texto))&&
    (!tipo||(tipo==='venta'?['venta','inicial'].includes(r.origen):r.origen==='deuda')))
   .sort((a,b)=>b.fecha.localeCompare(a.fecha)||a.numero.localeCompare(b.numero,'es'));
+ const claveFiltros=JSON.stringify([desde,hasta,texto,tipo]);
+ if(gmcHistAbonosFiltrosPrevios!==claveFiltros){gmcHistAbonosPagina=1;gmcHistAbonosFiltrosPrevios=claveFiltros;}
+ gmcHistAbonosTotalPaginas=Math.max(1,Math.ceil(filtrados.length/gmcHistAbonosPorPagina));
+ gmcHistAbonosPagina=Math.min(gmcHistAbonosPagina,gmcHistAbonosTotalPaginas);
+ const inicioPagina=(gmcHistAbonosPagina-1)*gmcHistAbonosPorPagina;
+ const abonosPagina=filtrados.slice(inicioPagina,inicioPagina+gmcHistAbonosPorPagina);
  const sincronizado=!!gmcVentasListas&&!!gmcMasterListos.clientes;
  const pendiente=gmcHistAbonosPendiente();
  estado.innerHTML=(sincronizado?'Abonos cargados de las suscripciones de Firestore.':'Esperando confirmación de Ventas y Clientes desde Firestore. No realice correcciones todavía.')+
   (pendiente?' <strong>⚠️ Existe una corrección pendiente de confirmación.</strong> <button type="button" class="btn btn-warning" onclick="gmcHistAbonosReintentar()">Comprobar y reintentar</button>':'');
  const total=filtrados.reduce((a,r)=>a+(Number.isFinite(r.valor)?r.valor:0),0);
  document.getElementById('gmcHAResumen').textContent=`${filtrados.length} abono(s) encontrados · Total registrado: ${money(total)}. Las correcciones no realizan transferencias ni reembolsos físicos.`;
- tabla.innerHTML=filtrados.map(r=>`<tr><td>${esc(r.fecha||'—')}</td><td>${esc(r.numero)}</td><td>${esc(r.cliente)}</td><td>${esc(r.usuario||'—')}</td><td>${esc(r.origen==='deuda'?'Deuda anterior':r.origen==='inicial'?'Abono inicial':'Venta a crédito')}</td><td>${esc(r.forma)}</td><td><b>${money(r.valor)}</b></td><td><div class="actions" style="gap:4px;flex-wrap:nowrap"><button type="button" class="btn btn-light" title="Ver abono" data-clave="${esc(r.clave)}" onclick="gmcHistAbonosVer(this.dataset.clave)">👁️</button>${r.soloLectura?'':`<button type="button" class="btn btn-light" title="Editar abono" data-clave="${esc(r.clave)}" onclick="gmcHistAbonosEditar(this.dataset.clave)">✏️</button><button type="button" class="btn btn-light danger" title="Borrar abono" data-clave="${esc(r.clave)}" onclick="gmcHistAbonosBorrar(this.dataset.clave)">🗑️</button>`}</div></td></tr>`).join('')||'<tr><td colspan="8" class="empty">No se encontraron abonos.</td></tr>';
+ tabla.innerHTML=abonosPagina.map(r=>`<tr><td>${esc(r.fecha||'—')}</td><td>${esc(r.numero)}</td><td>${esc(r.cliente)}</td><td>${esc(r.usuario||'—')}</td><td>${esc(r.origen==='deuda'?'Deuda anterior':r.origen==='inicial'?'Abono inicial':'Venta a crédito')}</td><td>${esc(r.forma)}</td><td><b>${money(r.valor)}</b></td><td><div class="actions" style="gap:4px;flex-wrap:nowrap"><button type="button" class="btn btn-light" title="Ver abono" data-clave="${esc(r.clave)}" onclick="gmcHistAbonosVer(this.dataset.clave)">👁️</button>${r.soloLectura?'':`<button type="button" class="btn btn-light" title="Editar abono" data-clave="${esc(r.clave)}" onclick="gmcHistAbonosEditar(this.dataset.clave)">✏️</button><button type="button" class="btn btn-light danger" title="Borrar abono" data-clave="${esc(r.clave)}" onclick="gmcHistAbonosBorrar(this.dataset.clave)">🗑️</button>`}</div></td></tr>`).join('')||'<tr><td colspan="8" class="empty">No se encontraron abonos.</td></tr>';
+ const paginador=document.getElementById('gmcHAPaginacion');
+ if(paginador){
+  const desdeRegistro=filtrados.length?inicioPagina+1:0;
+  const hastaRegistro=Math.min(inicioPagina+gmcHistAbonosPorPagina,filtrados.length);
+  paginador.innerHTML=`<span class="muted" style="font-size:12px">Mostrando ${desdeRegistro}–${hastaRegistro} de ${filtrados.length} abonos · Página ${gmcHistAbonosPagina} de ${gmcHistAbonosTotalPaginas}</span><div class="actions" style="gap:8px"><button type="button" class="btn btn-light" ${gmcHistAbonosPagina===1?'disabled':''} onclick="gmcHistAbonosCambiarPagina(-1)">← Anterior</button><button type="button" class="btn btn-light" ${gmcHistAbonosPagina===gmcHistAbonosTotalPaginas?'disabled':''} onclick="gmcHistAbonosCambiarPagina(1)">Siguiente →</button></div>`;
+ }
  const evid=document.getElementById('gmcHAEvidencias');
  if(evid)evid.innerHTML=lista.evidencias.slice().sort((a,b)=>String(b.fechaOperacion||'').localeCompare(String(a.fechaOperacion||''))).map(h=>`<tr><td>${esc(h.fechaOperacion||'—')}</td><td>${esc(h.numero||'—')}</td><td>${esc(h.cliente||'—')}</td><td>${esc(h.tipo==='borrar'?'Borrado':'Edición')}</td><td>${esc(h.motivo||'—')}</td><td>${money(h.importeAntes||0)} → ${h.tipo==='borrar'?'Anulado':money(h.importeDespues||0)}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">No existen correcciones registradas.</td></tr>';
 };
