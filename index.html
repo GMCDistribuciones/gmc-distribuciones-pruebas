@@ -1884,10 +1884,12 @@ function gmcCambiarPaginaClientes25(tipo,incremento){
  else if(tipo==='rutas'){gmcPaginaRutas25+=incremento;renderRutas();}
  else if(tipo==='rutasHistoricas'){gmcPaginaRutasHistoricas25+=incremento;renderRutas('historico');}
 }
+// La baja de un cliente con deuda anterior pagada conserva su documento y sus abonos.
+function gmcClienteVigente(c){return !!c&&c.gmcBajaRegistro!==true;}
 function renderPersonas(){
  window.gmcMostrarPendienteApertura?.();
  gmcRenderOrdenVisitas();
- const clientesFiltrados25=(db.clientes||[]).filter(p=>gmcCoincideCliente25(p,document.getElementById('gmcBuscarClientes25')?.value||''));
+ const clientesFiltrados25=(db.clientes||[]).filter(p=>gmcClienteVigente(p)&&gmcCoincideCliente25(p,document.getElementById('gmcBuscarClientes25')?.value||''));
  const paginaClientes25=gmcPagina25(clientesFiltrados25,gmcPaginaClientes25);
  gmcPaginaClientes25=paginaClientes25.pagina;
  document.getElementById('gmcPagClientes25').innerHTML=gmcPaginadorClientes25(paginaClientes25,'clientes');
@@ -2173,6 +2175,7 @@ function gmcRenderOrdenVisitas(){
  const vendedores=new Map();
  let haySinAsignar=false;
  for(const c of (db.clientes||[])){
+  if(!gmcClienteVigente(c))continue;
   const id=String(c.vendedorId||'');
   if(id)vendedores.set(id,nombresUsuarios.get(id)||c.vendedorNombre||'Usuario no registrado');
   else haySinAsignar=true;
@@ -2180,7 +2183,7 @@ function gmcRenderOrdenVisitas(){
  const vendedorAnterior=vendedor.value;
  vendedor.innerHTML='<option value="">Seleccione el vendedor</option>'+[...vendedores].sort((a,b)=>a[1].localeCompare(b[1],'es')).map(([id,nombre])=>`<option value="${esc(id)}">${esc(nombre)}</option>`).join('')+(haySinAsignar?'<option value="__sin_asignar__">Sin asignar</option>':'');
  if([...vendedor.options].some(o=>o.value===vendedorAnterior))vendedor.value=vendedorAnterior;
- const rutas=[...new Set((db.clientes||[]).filter(c=>vendedor.value&&gmcCoincideVendedorOrden(c,vendedor.value)&&c.diaVisita===dia.value).map(c=>String(c.ruta||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es',{numeric:true}));
+ const rutas=[...new Set((db.clientes||[]).filter(c=>gmcClienteVigente(c)&&vendedor.value&&gmcCoincideVendedorOrden(c,vendedor.value)&&c.diaVisita===dia.value).map(c=>String(c.ruta||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es',{numeric:true}));
  const actual=ruta.value;
  ruta.innerHTML='<option value="">Seleccione la ruta</option>'+rutas.map(r=>`<option value="${esc(r)}">${esc(r)}</option>`).join('');
  if(rutas.includes(actual))ruta.value=actual;
@@ -2192,7 +2195,7 @@ function gmcRenderOrdenVisitas(){
   if(!gmcOrdenGuardando)estado.textContent='Seleccione un vendedor, un día y una ruta con clientes asignados.';
   return;
  }
- gmcOrdenVistaClientes=(db.clientes||[]).filter(c=>gmcCoincideVendedorOrden(c,vendedor.value)&&c.diaVisita===dia.value&&String(c.ruta||'').trim()===ruta.value).sort(gmcCompararOrdenVisitas);
+ gmcOrdenVistaClientes=(db.clientes||[]).filter(c=>gmcClienteVigente(c)&&gmcCoincideVendedorOrden(c,vendedor.value)&&c.diaVisita===dia.value&&String(c.ruta||'').trim()===ruta.value).sort(gmcCompararOrdenVisitas);
  const borrador=gmcBorradorOrdenVisitas(vendedor.value,dia.value,ruta.value,gmcOrdenVistaClientes);
  const filtroOrden25=document.getElementById('gmcBuscarOrden25')?.value||'';
  const ordenFiltrado25=gmcOrdenVistaClientes.map((cliente,indice)=>({cliente,indice})).filter(fila=>gmcCoincideCliente25(fila.cliente,filtroOrden25));
@@ -2234,7 +2237,7 @@ window.gmcImprimirRutaA4=()=>{
  const ruta=document.getElementById('gmcOrdenRuta')?.value;
  if(!vendedorId||!dia||!ruta)return alert('Seleccione vendedor, día y ruta en Orden de visitas.');
  if(document.getElementById('gmcClientesEstado')?.textContent?.includes('caché'))return alert('Espere a que Clientes se sincronice con el servidor.');
- const filas=(db.clientes||[]).filter(c=>gmcCoincideVendedorOrden(c,vendedorId)&&String(c.diaVisita||'')===dia&&String(c.ruta||'').trim()===ruta).sort(gmcCompararOrdenVisitas);
+ const filas=(db.clientes||[]).filter(c=>gmcClienteVigente(c)&&gmcCoincideVendedorOrden(c,vendedorId)&&String(c.diaVisita||'')===dia&&String(c.ruta||'').trim()===ruta).sort(gmcCompararOrdenVisitas);
  if(!filas.length)return alert('No existen clientes para el día y la ruta seleccionados.');
  // Imprimir la ruta COMPLETA: no aplicar buscador, paginación ni fecha de la máquina.
  const vendedores=new Map(cargarUsuarios().map(u=>[String(u.id),u.usuario]));
@@ -2502,7 +2505,7 @@ function renderRutas(modo='diario'){
   const valorAnterior=vendedorSel.value;
   if(esAdmin||!usuarioActual){
     const nombres=new Map(usuarios.map(u=>[String(u.id),u.usuario]));
-    for(const c of db.clientes)if(c.vendedorId&&!nombres.has(String(c.vendedorId)))nombres.set(String(c.vendedorId),c.vendedorNombre||'Usuario no registrado');
+    for(const c of db.clientes)if((esHistorico||gmcClienteVigente(c))&&c.vendedorId&&!nombres.has(String(c.vendedorId)))nombres.set(String(c.vendedorId),c.vendedorNombre||'Usuario no registrado');
     vendedorSel.innerHTML='<option value="">Todos los vendedores</option>'+[...nombres].sort((a,b)=>a[1].localeCompare(b[1],'es')).map(([id,nombre])=>`<option value="${esc(id)}">${esc(nombre)}</option>`).join('')+'<option value="__sin_asignar__">Sin asignar</option>';
     vendedorSel.disabled=false;
     if([...vendedorSel.options].some(o=>o.value===valorAnterior))vendedorSel.value=valorAnterior;
@@ -2512,7 +2515,7 @@ function renderRutas(modo='diario'){
     vendedorSel.disabled=true;
   }
   const vendedorElegido=esAdmin||!usuarioActual?vendedorSel.value:idUsuario;
-  const clientesBase=(db.clientes||[]).filter(c=>(!diaElegido||norm(c.diaVisita)===norm(diaElegido))&&
+  const clientesBase=(db.clientes||[]).filter(c=>(esHistorico||gmcClienteVigente(c))&&(!diaElegido||norm(c.diaVisita)===norm(diaElegido))&&
     (!vendedorElegido||(vendedorElegido==='__sin_asignar__'?!c.vendedorId:String(c.vendedorId||'')===vendedorElegido)));
   const rutaAnterior=numeroSel.value;
   const rutas=[...new Set(clientesBase.map(c=>String(c.ruta||'')).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es',{numeric:true}));
@@ -2774,7 +2777,7 @@ function gmcVenderDesdeRuta(clienteId){
  if(!document.getElementById('rutas')?.classList.contains('active')||document.body.classList.contains('sesion-bloqueada'))return alert('Abra su ruta con la sesión iniciada.');
  if(!usuarioActual||adminAutenticado||!usuarioActual.modulos.includes('ventas'))return alert('Esta operación requiere el permiso de Ventas del vendedor.');
  const c=(db.clientes||[]).find(x=>String(x.id)===String(clienteId));
- if(!c||String(c.vendedorId||'')!==String(usuarioActual.id))return alert('Este cliente ya no está asignado al vendedor conectado.');
+ if(!gmcClienteVigente(c)||String(c.vendedorId||'')!==String(usuarioActual.id))return alert('Este cliente ya no está activo o asignado al vendedor conectado.');
  const dia=document.getElementById('rutasFiltroDia')?.value||'';
  const ruta=document.getElementById('rutasFiltroNumero')?.value||'';
  const norm=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLocaleLowerCase('es');
@@ -2888,7 +2891,7 @@ function lineaVentaHtml(){
 }
 let tempLineas=[],tempTipo='';
 function modalVenta(){
- tempLineas=[];tempTipo='venta';const clientes=`<option value="">Consumidor final</option>`+db.clientes.map(x=>`<option value="${x.id}">${esc(x.nombre)}</option>`).join('');
+ tempLineas=[];tempTipo='venta';const clientes=`<option value="">Consumidor final</option>`+db.clientes.filter(gmcClienteVigente).map(x=>`<option value="${x.id}">${esc(x.nombre)}</option>`).join('');
  openModal('Factura de venta',`<div class="row"><div class="c3"><label>Fecha</label><input id="docFecha" type="date" value="${today()}"></div><div class="c3"><label>Número documento</label><input id="docNum" placeholder="001-001-000000001"></div><div class="c3"><label>Cliente</label><select id="docTercero">${clientes}</select></div></div>${lineaVentaHtml()}<div id="docTotal" class="right" style="font-size:20px;font-weight:700;margin-top:10px">Total: $0.00</div><button class="btn btn-success" style="margin-top:12px" onclick="guardarDocumento()">Guardar venta</button>`);
  if(db.productos[0])docPrecio.value=db.productos[0].precio;docProd.onchange=()=>{let p=db.productos.find(x=>x.id===docProd.value);docPrecio.value=p?.precio||0}
 }
@@ -3419,7 +3422,7 @@ function prepararVentaRapida(){
   const numero=document.getElementById('rvNumero');if(!numero)return;
   numero.value=window.gmcVentasCentralizadas?'Se asigna al guardar':nextVentaNumero();
   const fecha=document.getElementById('rvFecha');if(!window.gmcFechaVentaManual||!fecha.value)fecha.value=today();
-  const lista=db.clientes.map(c=>`<option value="${esc(c.id)}">${esc(c.identificacion||'')} - ${esc(c.nombre)}${c.ruta?' · Ruta '+esc(c.ruta):''}</option>`).join('');
+  const lista=db.clientes.filter(gmcClienteVigente).map(c=>`<option value="${esc(c.id)}">${esc(c.identificacion||'')} - ${esc(c.nombre)}${c.ruta?' · Ruta '+esc(c.ruta):''}</option>`).join('');
   const opciones='<option value="">Consumidor final</option>'+lista;
   const clienteInicio=document.getElementById('ventaClienteInicio');
   const anterior=clienteInicio.value;
@@ -3456,6 +3459,7 @@ function buscarClienteInicioVenta(){
   let coincidencias=0;
   const opciones=[];
   db.clientes.forEach((c,i)=>{
+    if(!gmcClienteVigente(c))return;
     if(!normalizar([c.nombreCliente,c.razonSocial,c.nombre,c.identificacion].join(' ')).includes(termino))return;
     coincidencias++;
     if(opciones.length>=8)return;
@@ -3467,7 +3471,7 @@ function buscarClienteInicioVenta(){
   mensaje.textContent=coincidencias?coincidencias+' coincidencia(s). Seleccione el cliente de la lista'+(coincidencias>8?' (primeros 8 resultados).':'')+'.':'No se encontraron clientes con ese dato.';
 }
 function seleccionarClienteBuscadoVenta(indice){
-  const cliente=db.clientes[indice];if(!cliente)return;
+  const cliente=db.clientes[indice];if(!gmcClienteVigente(cliente))return alert('El cliente ya no está activo. Actualice el listado.');
   const selector=document.getElementById('ventaClienteInicio');
   selector.value=String(cliente.id);
   if(selector.value!==String(cliente.id))return alert('El cliente ya no está disponible. Vuelva a buscarlo.');
@@ -3505,7 +3509,7 @@ function iniciarVentaConCliente(){
   const cliente=document.getElementById('ventaClienteInicio');
   const id=cliente.value;
   const registro=db.clientes.find(c=>c.id===id);
-  if(id&&!registro)return alert('Seleccione un cliente válido');
+  if(id&&!gmcClienteVigente(registro))return alert('El cliente ya no está activo para ventas.');
   if(!id&&document.getElementById('ventaBuscarCliente').value.trim())return alert('Seleccione un cliente de los resultados, o borre la búsqueda para elegir Consumidor final.');
   limpiarBusquedaClienteInicioVenta();
   ventaClienteActivo=id;
@@ -3824,7 +3828,7 @@ function renderMisCreditos(){
   if(selectorRuta){
     const rutaAnterior=selectorRuta.value;
     const rutas=[...new Set([
-      ...(db.clientes||[]).filter(c=>String(c.vendedorId||'')===String(usuarioActual.id)).map(c=>String(c.ruta||'').trim()),
+      ...(db.clientes||[]).filter(c=>gmcClienteVigente(c)&&String(c.vendedorId||'')===String(usuarioActual.id)).map(c=>String(c.ruta||'').trim()),
       ...pendientes.map(v=>rutasPorCredito.get(String(v.id))||'')
     ].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es',{numeric:true}));
     selectorRuta.innerHTML='<option value="">Todas las rutas</option>'+rutas.map(r=>`<option value="${esc(r)}">Ruta ${esc(r)}</option>`).join('');
@@ -3913,6 +3917,7 @@ function guardarVentaRapida(){
   if(window.gmcGuardarVentaRapidaFirebase)return window.gmcGuardarVentaRapidaFirebase();
   if(usuarioActual&&!adminAutenticado&&cierreHechoHoyUsuario(usuarioActual.id))return alert('Su caja ya fue cerrada hoy. No puede registrar más ventas hasta mañana.');
   if(ventaClienteActivo===null)return alert('Seleccione primero el cliente de la venta');
+  if(ventaClienteActivo&&!gmcClienteVigente(db.clientes.find(c=>c.id===ventaClienteActivo)))return alert('El cliente fue retirado del listado activo.');
   if(!ventaRapidaLineas.length)return alert('Agregue al menos un producto');
   if(!gmcValidarTodasUnidadesVenta(ventaRapidaLineas))return alert('Las cantidades de la venta deben ser números enteros mayores que cero.');
   if(!document.getElementById('rvFecha').value)return alert('Seleccione una fecha');
@@ -5866,7 +5871,34 @@ window.gmcEliminarMaestroFirebase=async(tipo,id)=>{
   if(tipo==='clientes'&&usuarioActual&&!adminAutenticado&&autorizacionClienteBorrado!==String(id)){
    return solicitarClaveAdministradorCliente('borrar',id);
   }
-  if(tipo==='clientes'&&registro.carteraApertura?.importe>0)return alert('No se puede borrar un cliente con historial de deuda anterior. Conserve el registro para mantener la trazabilidad de cobros.');
+  if(tipo==='clientes'&&registro.carteraApertura?.importe>0){
+   // No borrar físicamente un documento con historia contable: las reglas de Firestore lo prohíben.
+   // Se retira solo del padrón activo después de confirmar el saldo en el servidor.
+   if(registro.gmcBajaRegistro===true)return alert('Este cliente ya fue retirado del listado activo.');
+   const saldo=Number(registro.carteraApertura.saldo);
+   if(!Number.isFinite(saldo)||Math.round(saldo*100)!==0)return alert('No se puede retirar al cliente: su deuda anterior todavía tiene saldo pendiente.');
+   const pendientes=(db.ventas||[]).filter(v=>String(v.terceroId||'')===String(id)&&v.formaPago==='credito'&&!esDevuelta(v.id)&&saldoCredito(v)>0);
+   if(pendientes.length)return alert('No se puede retirar al cliente: tiene '+pendientes.length+' factura(s) a crédito pendientes, aparte de su deuda anterior.');
+   if(!gmcVentasListas)return alert('Espere a que las ventas terminen de sincronizarse con Firestore.');
+   if(!confirm('La deuda anterior está pagada. ¿Retirar a este cliente del listado activo y de las rutas/ventas? Su ficha, deuda original y abonos SE CONSERVARÁN en Firestore por auditoría; NO será un borrado físico.'))return;
+   const remoto=(!adminAutenticado)?getFirestore(gmcAdminClienteSecundario.app):firestoreGMC;
+   // Confirmar también las facturas desde el servidor (no solo con la caché del navegador).
+   const ventasRemotas=await getDocsFromServer(query(collection(remoto,'ventas'),where('terceroId','==',String(id))));
+   if(ventasRemotas.docs.some(s=>{const v=s.data();return v.formaPago==='credito'&&saldoCredito(v)>0&&!esDevuelta(v.id);})){throw Error('El cliente tiene facturas a crédito pendientes en Firestore. No se realizó la baja.');}
+   const referencia=doc(remoto,'clientes',String(id));
+   await runTransaction(remoto,async tx=>{
+    const previo=await tx.get(referencia);
+    if(!previo.exists())throw Error('El cliente ya no está en Firestore. Actualice el listado.');
+    const actual=previo.data();
+    if(actual.gmcBajaRegistro===true)throw Error('El cliente ya fue retirado por otro usuario.');
+    if(!(actual.carteraApertura&&Number(actual.carteraApertura.importe)>0&&Number.isFinite(Number(actual.carteraApertura.saldo))&&Math.round(Number(actual.carteraApertura.saldo)*100)===0))throw Error('La deuda anterior cambió o no está totalmente pagada. No se realizó la baja.');
+    tx.update(referencia,{gmcBajaRegistro:true,gmcBajaRegistroFecha:new Date().toISOString(),gmcBajaRegistroAdminId:(!adminAutenticado?gmcAdminClienteSecundario.uid:firebaseAuthGMC.currentUser.uid)});
+   });
+   try{audit('BAJA LOGICA CLIENTE',tipo+' '+id);save();}catch(err){console.warn('Baja confirmada en Firestore; respaldo local no disponible:',err);renderAll();}
+   if(!adminAutenticado){autorizacionClienteBorrado='';cerrarModal();}
+   alert('Cliente retirado del listado activo. La deuda pagada y los abonos históricos se conservaron.');
+   return;
+  }
   if(tipo==='productos'&&((db.stockUsuarios||[]).some(a=>a.productoId===id&&a.estado==='abierta'&&a.restante>0)||Number(registro.unidadesAsignadas||0)>0))return alert('Este producto tiene existencias asignadas en Firestore. No puede eliminarlo hasta que regresen al inventario central.');
   if(!confirm('¿Eliminar este registro?'))return;
   const remoto=(tipo==='clientes'&&!adminAutenticado)
@@ -6337,6 +6369,7 @@ window.gmcGuardarVentaRapidaFirebase=async()=>{
   if(!Number.isFinite(valorAbono)||valorAbono<0||valorAbono>total)throw Error('Abono inicial inválido.');
   const abono=gmcMonto2(valorAbono),saldo=formaPago==='credito'?gmcMonto2(total-abono):0;
   const c=db.clientes.find(x=>x.id===ventaClienteActivo);
+  if(ventaClienteActivo&&!gmcClienteVigente(c))throw Error('El cliente fue retirado del listado activo. Actualice ventas.');
   // Revalidar justo antes de enviar: el formulario podía conservar la fecha UTC
   // antigua si el navegador lo había restaurado o la venta quedó abierta.
   const fechaVenta=window.gmcFechaVentaManual?document.getElementById('rvFecha').value:today();
@@ -6351,6 +6384,7 @@ window.gmcGuardarDocumentoVentaFirebase=async()=>{
   gmcExigirVentaCentral();
   gmcValidarLineasVenta(tempLineas);
   const tercero=db.clientes.find(c=>c.id===document.getElementById('docTercero')?.value);
+  if(document.getElementById('docTercero')?.value&&!gmcClienteVigente(tercero))throw Error('El cliente fue retirado del listado activo.');
   const d={id:gmcIdVentaSeguro(),fecha:document.getElementById('docFecha')?.value||today(),numero:'',numeroReferencia:document.getElementById('docNum')?.value.trim()||'',terceroId:document.getElementById('docTercero')?.value||'',tercero:tercero?.nombre||'Consumidor final',usuarioVenta:usuarioQueRealizoVenta(),lineas:tempLineas.map(x=>({...x})),base:tempLineas.reduce((s,x)=>s+Number(x.base||0),0),total:gmcMonto2(tempLineas.reduce((s,x)=>s+Number(x.total||0),0)),costo:tempLineas.reduce((s,x)=>s+Number(x.costo||0)*Number(x.cantidad||0),0)};
   await gmcCrearVentaPendiente(d,'documento');
  }catch(err){alert(err.message||mensajeFirebaseGMC(err));}
