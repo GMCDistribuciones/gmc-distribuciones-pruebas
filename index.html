@@ -8238,7 +8238,7 @@ function gmcCompraExigir(){
 }
 function gmcCompraRedondear(v){return Math.round((Number(v)+Number.EPSILON)*1000000)/1000000;}
 function gmcCompraPrepararLineas(lineas){
- if(!Array.isArray(lineas)||!lineas.length||lineas.length>12)throw Error('Cada factura admite entre 1 y 12 lineas.');
+ if(!Array.isArray(lineas)||!lineas.length)throw Error('Agregue al menos un producto a la factura.');
  const res=lineas.map(l=>{
   const productoId=String(l.productoId||''),p=db.productos.find(x=>x.id===productoId);
   const cantidad=Number(l.cantidad),precio=Number(l.precio),descuento=Number(l.descuento||0);
@@ -8246,7 +8246,6 @@ function gmcCompraPrepararLineas(lineas){
   const total=gmcCompraRedondear(cantidad*precio-descuento);
   return {productoId,nombre:String(p.nombre||''),cantidad,precio,descuento,costo:Number(l.costo??p.costo??0),base:total,total};
  });
- if(new Set(res.map(l=>l.productoId)).size>4)throw Error('Por seguridad de la transacción, cada compra permite hasta cuatro productos distintos (hasta doce líneas).');
  return res;
 }
 function gmcCompraCantidades(lineas){const r={};for(const l of lineas||[])r[l.productoId]=gmcCompraRedondear((r[l.productoId]||0)+Number(l.cantidad));return r;}
@@ -8257,71 +8256,16 @@ function gmcCompraDatos({id,fecha,numero,proveedorId,lineas}){
  return {id,fecha,numero:String(numero||'').trim().slice(0,120),terceroId:proveedorId||'',tercero:prov?.nombre||'Sin proveedor',lineas:ps,base:gmcCompraRedondear(ps.reduce((a,l)=>a+l.base,0)),total:gmcCompraRedondear(ps.reduce((a,l)=>a+l.total,0)),costo:gmcCompraRedondear(ps.reduce((a,l)=>a+Number(l.costo||0)*l.cantidad,0)),cantidades:gmcCompraCantidades(ps)};
 }
 function gmcCompraComparar(a,b){return JSON.stringify(a)===JSON.stringify(b)}
+// Compras multiproducto: la factura y todos sus cambios de stock se confirman en el servidor.
+const gmcCompraMultiproductoCallable=httpsCallable(gmcFuncionesVentasAdmin,'gmcCompraMultiproductoAdmin',{timeout:130000});
 async function gmcCompraTransaccion(op){
  const usuario=firebaseAuthGMC.currentUser?.uid;
- if(!usuario||usuario!==op.uid)throw Error('La operación pendiente corresponde a otra sesión.');
+ if(!usuario||usuario!==op.uid||firebaseRolGMC!=='admin'||!adminAutenticado)throw Error('La operación requiere la sesión del administrador que la inició.');
  if(!navigator.onLine||!window.gmcComprasListas||!gmcMasterListos.productos)throw Error('Se requiere confirmación de Firestore para verificar la operación pendiente.');
- const compraRef=doc(firestoreGMC,'compras',op.id),evidenciaRef=doc(firestoreGMC,'historialCambiosCompras',op.operacionId);
- return runTransaction(firestoreGMC,async tx=>{
-  const originalSnap=await tx.get(compraRef);
-  if(originalSnap.exists()&&originalSnap.data().ultimoOperacionId===op.operacionId)return 'confirmada';
-  if(op.tipo==='crear'&&originalSnap.exists())throw Error('Ya existe esta compra con otros datos. No se duplicó.');
-  if(op.tipo!=='crear'&&(!originalSnap.exists()||originalSnap.data().estado!=='activa'))throw Error('La compra ya no está activa en Firestore.');
-  const original=originalSnap.exists()?originalSnap.data():null;
-  if(original&&Number(original.revision)!==Number(op.revision))throw Error('La compra cambió en otro dispositivo. Actualice el listado y revise antes de repetir.');
-  const nuevos=op.tipo==='eliminar'?null:op.datos;
-  const viejoCant=original?.cantidades||{},nuevoCant=nuevos?.cantidades||{};
-  const ids=[...new Set([...Object.keys(viejoCant),...Object.keys(nuevoCant)])];
-  if(ids.length>4)throw Error('Esta corrección tiene más de cuatro productos distintos; no se modificó nada.');
-  const refs=ids.map(id=>doc(firestoreGMC,'productos',id));
-  const snaps=[];for(const ref of refs)snaps.push(await tx.get(ref));
-  if(op.tipo!=='crear'){
-   const previo=await tx.get(evidenciaRef);
-   if(previo.exists())throw Error('La evidencia de este cambio ya existe; compruebe el estado de la factura.');
-  }
-  const movimientos=[],ajustesCosto={};
-  for(let i=0;i<ids.length;i++){
-   const pid=ids[i],snap=snaps[i];if(!snap.exists())throw Error('El producto '+pid+' ya no existe en el inventario central.');
-   const antes=Number(viejoCant[pid]||0),despues=Number(nuevoCant[pid]||0),delta=gmcCompraRedondear(despues-antes);
-   const stockAnterior=Number(snap.data().stock);
-   if(!Number.isFinite(stockAnterior)||gmcCompraRedondear(stockAnterior+delta)<0)throw Error('Stock central insuficiente para corregir '+String(snap.data().nombre||pid)+'. Las unidades asignadas a vendedores no se descuentan.');
-   // Conserva el costo de la compra más reciente, como hacía el módulo local.
-   // Una edición antigua no sobrescribe el costo de una compra posterior.
-   const ultimaCompraConProducto=[...db.compras].reverse().find(c=>(c.lineas||[]).some(l=>l.productoId===pid));
-   const eraUltima=ultimaCompraConProducto?.id===op.id;
-   const precioAnterior=original?.lineas?.slice().reverse().find(l=>l.productoId===pid)?.precio;
-   const precioNuevo=nuevos?.lineas?.slice().reverse().find(l=>l.productoId===pid)?.precio;
-   if(op.tipo==='crear'&&precioNuevo!==undefined)ajustesCosto[pid]=precioNuevo;
-   else if(eraUltima&&precioAnterior!==undefined&&Math.abs(Number(snap.data().costo||0)-Number(precioAnterior))<0.000001){
-     if(op.tipo==='editar'&&precioNuevo!==undefined&&Number(precioNuevo)!==Number(precioAnterior))ajustesCosto[pid]=Number(precioNuevo);
-     if(op.tipo==='eliminar'){
-       const previa=[...db.compras].reverse().find(c=>c.id!==op.id&&(c.lineas||[]).some(l=>l.productoId===pid));
-       const anteriorCosto=previa?.lineas?.slice().reverse().find(l=>l.productoId===pid)?.precio;
-       if(anteriorCosto!==undefined)ajustesCosto[pid]=Number(anteriorCosto);
-     }
-   }
-   if(Math.abs(delta)>0.0000001||ajustesCosto[pid]!==undefined&&Math.abs(Number(ajustesCosto[pid])-Number(snap.data().costo||0))>0.000001)movimientos.push({productoId:pid,delta});
-  }
-  if(movimientos.length>4)throw Error('Demasiados productos modificados.');
-  const ahora=serverTimestamp();
-  const estado=op.tipo==='eliminar'?'eliminada':'activa';
-  const registro=op.tipo==='eliminar'?{...original}:{...nuevos};
-  const revision=op.tipo==='crear'?1:Number(original.revision)+1;
-  const compraNueva={...registro,id:op.id,estado,revision,etapaFirebase:'etapa12',operadorId:original?.operadorId||usuario,creadoServidor:original?.creadoServidor||ahora,actualizadoPor:usuario,actualizadoServidor:ahora,ultimoOperacionId:op.operacionId,movimientos};
-  if(op.tipo==='eliminar')compraNueva.cantidades={};
-  tx.set(compraRef,compraNueva);
-  for(const m of movimientos){
-   const i=ids.indexOf(m.productoId),data=snaps[i].data(),nuevoStock=gmcCompraRedondear(Number(data.stock)+m.delta);
-   const update={stock:nuevoStock,ultimoCompraId:op.operacionId};
-   if(ajustesCosto[m.productoId]!==undefined)update.costo=ajustesCosto[m.productoId];
-   tx.update(refs[i],update);
-  }
-  if(op.tipo!=='crear'){
-   const admin=JSON.parse(localStorage.getItem(ADMIN_AUTH_KEY)||'null')?.usuario||'ADMINISTRADOR';
-   tx.set(evidenciaRef,{id:op.operacionId,compraId:op.id,accion:op.tipo==='eliminar'?'ELIMINAR':'EDITAR',numero:original.numero||'S/N',fecha:new Date().toISOString(),administrador:admin,motivo:op.motivo,antes:original,despues:op.tipo==='eliminar'?null:compraNueva,movimientosInventario:movimientos.map(m=>({productoId:m.productoId,nombre:db.productos.find(p=>p.id===m.productoId)?.nombre||m.productoId,diferencia:m.delta,cantidadAnterior:Number(viejoCant[m.productoId]||0),cantidadNueva:Number(nuevoCant[m.productoId]||0)})),etapaFirebase:'etapa12',revision,operadorId:usuario});
-  }
-  return 'guardada';
- });
+ const respuesta=await gmcCompraMultiproductoCallable(op);
+ const resultado=respuesta?.data?.resultado;
+ if(resultado!=='guardada'&&resultado!=='confirmada')throw Error('No se pudo confirmar la operación. Compruebe la misma compra pendiente.');
+ return resultado;
 }
 async function gmcCompraProcesar(op){
  gmcCompraOcupada=true;gmcComprasAvisos();
