@@ -750,7 +750,7 @@
         <div class="toolbar" style="margin:12px 0 8px">
           <div style="flex:1 1 240px"><label for="gmcBuscarClientes25">Buscar cliente (nombre, razón social o identificación)</label><input id="gmcBuscarClientes25" type="search" autocomplete="off" placeholder="Buscar en todos los clientes…" oninput="gmcPaginaClientes25=1;renderPersonas()"></div>
         </div>
-        <div class="table-wrap"><table><thead><tr><th>Identificación</th><th>Nombre</th><th>Razón social</th><th>Ruta</th><th>Día de visita</th><th>Teléfono</th><th>Email</th><th>Dirección</th><th>Cuenta anterior pendiente</th><th></th></tr></thead><tbody id="tbClientes"></tbody></table></div>
+        <div class="table-wrap"><table><thead><tr><th>Identificación</th><th>Nombre</th><th>Razón social</th><th>Ruta</th><th>Día de visita</th><th>Teléfono</th><th>Email</th><th>Dirección</th><th>Cuentas pendientes</th><th>Saldo por cobrar</th><th>Detalle de facturas</th><th></th></tr></thead><tbody id="tbClientes"></tbody></table></div>
         <div id="gmcPagClientes25" aria-live="polite"></div>
       </div>
     </section>
@@ -1886,6 +1886,20 @@ function gmcCambiarPaginaClientes25(tipo,incremento){
 }
 // La baja de un cliente con deuda anterior pagada conserva su documento y sus abonos.
 function gmcClienteVigente(c){return !!c&&c.gmcBajaRegistro!==true;}
+// Clientes: cartera vigente, con la misma asociación y saldo de las facturas de Rutas.
+// Solo consulta: reutiliza las suscripciones existentes, sin modificar datos contables.
+function gmcClientesCarteraConfirmada(){
+ return !document.body.classList.contains('sesion-bloqueada')&&
+  (adminAutenticado||!!usuarioActual?.modulos?.includes('clientes'))&&
+  (document.getElementById('gmcVentasEstado')?.textContent||'').startsWith('Ventas, abonos y cartera conectados a Firestore')&&
+  (document.getElementById('gmcClientesEstado')?.textContent||'').startsWith('Sincronizado con Cloud Firestore');
+}
+function gmcClientesCarteraCeldas(p,creditos,confirmada){
+ if(!confirmada)return '<td>—</td><td>—</td><td class="muted">Esperando confirmación de cartera</td>';
+ const saldo=creditos.reduce((sum,v)=>sum+Math.round(saldoCredito(v)*100),0)/100;
+ const detalle=creditos.length?`<details><summary style="cursor:pointer;color:var(--azul2);font-weight:700">Ver ${creditos.length} factura(s)</summary><div class="table-wrap" style="margin-top:8px"><table><thead><tr><th>Factura</th><th>Fecha</th><th>Vencimiento</th><th>Saldo</th><th>Estado</th><th>Factura completa</th></tr></thead><tbody>${creditos.map(v=>`<tr><td>${esc(v.numero||'S/N')}</td><td>${esc(v.fecha||'—')}</td><td>${esc(v.fechaVencimiento||fechaVencimientoCredito(v.fecha)||'—')}</td><td>${money(saldoCredito(v))}</td><td>${creditoVencido(v)?'<span class="danger">Vencida</span>':'Pendiente'}</td><td><button type="button" class="btn btn-light" style="padding:6px 9px;font-size:12px" data-venta-id="${esc(v.id)}" data-cliente-id="${esc(p.id)}" onclick="gmcVerFacturaCompletaDesdeRutas(this.dataset.ventaId,this.dataset.clienteId)">👁 Ver factura</button></td></tr>`).join('')}</tbody></table></div></details>`:'—';
+ return `<td>${creditos.length}</td><td><strong class="${saldo>0?'danger':''}">${money(saldo)}</strong></td><td>${detalle}</td>`;
+}
 function renderPersonas(){
  window.gmcMostrarPendienteApertura?.();
  gmcRenderOrdenVisitas();
@@ -1893,7 +1907,19 @@ function renderPersonas(){
  const paginaClientes25=gmcPagina25(clientesFiltrados25,gmcPaginaClientes25);
  gmcPaginaClientes25=paginaClientes25.pagina;
  document.getElementById('gmcPagClientes25').innerHTML=gmcPaginadorClientes25(paginaClientes25,'clientes');
- tbClientes.innerHTML=paginaClientes25.items.map(p=>`<tr><td>${esc(p.identificacion)}</td><td>${esc(p.nombreCliente??(p.razonSocial?'':p.nombre||''))}</td><td>${esc(p.razonSocial||'')}</td><td>${esc(p.ruta||'')}</td><td>${esc(p.diaVisita||'')}</td><td>${esc(p.telefono)}</td><td>${esc(p.email)}</td><td>${esc(p.direccion)}</td><td>${p.carteraApertura?`<strong>${money(p.carteraApertura.saldo||0)}</strong>${gmcAperturaVencida(p)?`<span class="danger"> · VENCIDA</span>`:''}`:'—'}</td><td><div class="actions" style="flex-wrap:nowrap;gap:5px"><button class="btn btn-light" style="padding:7px 9px" title="Editar" aria-label="Editar cliente" onclick='modalPersona("cliente",${JSON.stringify(p)})'>✏️</button><button class="btn btn-light danger" style="padding:7px 9px" title="Borrar" aria-label="Borrar cliente" onclick="deleteBy('clientes','${p.id}')">🗑️</button></div></td></tr>`).join('')||`<tr><td colspan="10" class="empty">Sin clientes</td></tr>`;
+ const carteraConfirmada=gmcClientesCarteraConfirmada();
+ const creditosPorCliente=new Map();
+ if(carteraConfirmada&&document.getElementById('clientes')?.classList.contains('active')){
+  const idsPagina=new Set(paginaClientes25.items.map(p=>String(p.id)));
+  for(const r of registrosCarteraPendiente()){
+   if(!r.cliente||!idsPagina.has(String(r.cliente.id)))continue;
+   const id=String(r.cliente.id);
+   if(!creditosPorCliente.has(id))creditosPorCliente.set(id,[]);
+   creditosPorCliente.get(id).push(r.venta);
+  }
+  for(const creditos of creditosPorCliente.values())creditos.sort((a,b)=>String(a.fecha||'').localeCompare(String(b.fecha||'')));
+ }
+ tbClientes.innerHTML=paginaClientes25.items.map(p=>`<tr><td>${esc(p.identificacion)}</td><td>${esc(p.nombreCliente??(p.razonSocial?'':p.nombre||''))}</td><td>${esc(p.razonSocial||'')}</td><td>${esc(p.ruta||'')}</td><td>${esc(p.diaVisita||'')}</td><td>${esc(p.telefono)}</td><td>${esc(p.email)}</td><td>${esc(p.direccion)}</td>${gmcClientesCarteraCeldas(p,creditosPorCliente.get(String(p.id))||[],carteraConfirmada&&document.getElementById('clientes')?.classList.contains('active'))}<td><div class="actions" style="flex-wrap:nowrap;gap:5px"><button class="btn btn-light" style="padding:7px 9px" title="Editar" aria-label="Editar cliente" onclick='modalPersona("cliente",${JSON.stringify(p)})'>✏️</button><button class="btn btn-light danger" style="padding:7px 9px" title="Borrar" aria-label="Borrar cliente" onclick="deleteBy('clientes','${p.id}')">🗑️</button></div></td></tr>`).join('')||`<tr><td colspan="12" class="empty">Sin clientes</td></tr>`;
  tbProveedores.innerHTML=db.proveedores.map(p=>`<tr><td>${esc(p.identificacion)}</td><td>${esc(p.nombre)}</td><td>${esc(p.telefono)}</td><td>${esc(p.email)}</td><td>${esc(p.direccion)}</td><td><div class="actions" style="flex-wrap:nowrap;gap:5px"><button class="btn btn-light" style="padding:7px 9px" title="Editar" aria-label="Editar proveedor" onclick='modalPersona("proveedor",${JSON.stringify(p)})'>✏️</button><button class="btn btn-light danger" style="padding:7px 9px" title="Borrar" aria-label="Borrar proveedor" onclick="deleteBy('proveedores','${p.id}')">🗑️</button></div></td></tr>`).join('')||`<tr><td colspan="6" class="empty">Sin proveedores</td></tr>`
 }
 // Cartera anterior de apertura: deuda previa del cliente, SIN ventas ni consumo de stock.
@@ -2840,9 +2866,11 @@ function renderRutas(modo='diario'){
 }
 
 
-// Solo consulta de la factura completa desde Rutas: no escribe ventas, abonos ni Firestore.
+// Solo consulta de la factura completa desde Rutas o Clientes: no escribe ventas, abonos ni Firestore.
 function gmcVerFacturaCompletaDesdeRutas(id,clienteId='',fechaCorte=''){
- if(document.body.classList.contains('sesion-bloqueada')||(!document.getElementById('rutas')?.classList.contains('active')&&!document.getElementById('rutasHistoricas')?.classList.contains('active')))return;
+ const desdeClientes=document.getElementById('clientes')?.classList.contains('active');
+ if(document.body.classList.contains('sesion-bloqueada')||(!desdeClientes&&!document.getElementById('rutas')?.classList.contains('active')&&!document.getElementById('rutasHistoricas')?.classList.contains('active')))return;
+ if(desdeClientes&&(!clienteId||!gmcClientesCarteraConfirmada()))return;
  if(!adminAutenticado&&(!usuarioActual||!(usuarioActual.modulos||[]).some(m=>m==='ventas'||m==='clientes')))return;
  const historica=document.getElementById('rutasHistoricas')?.classList.contains('active')&&/^\d{4}-\d{2}-\d{2}$/.test(fechaCorte||'')&&fechaCorte<=today();
  // Una deuda liquidada después de la fecha de consulta sigue siendo visible en su historia.
@@ -2857,6 +2885,7 @@ function gmcVerFacturaCompletaDesdeRutas(id,clienteId='',fechaCorte=''){
  const coincideCliente=cliente&&(String(venta.terceroId||'')===String(cliente.id)||
   (!venta.terceroId&&[cliente.nombre,cliente.nombreCliente,cliente.razonSocial].some(n=>norm(n)&&norm(n)===norm(venta.tercero))&&
    (db.clientes||[]).filter(c=>[c.nombre,c.nombreCliente,c.razonSocial].some(n=>norm(n)&&norm(n)===norm(venta.tercero))).length===1));
+ if(desdeClientes&&(!coincideCliente||!gmcClienteVigente(cliente)||(!adminAutenticado&&String(cliente.vendedorId||'')!==String(usuarioActual?.id))))return alert('La factura no corresponde a un cliente disponible para su consulta.');
  if(!adminAutenticado&&!(asignacionDelegada||(coincideCliente&&String(cliente.vendedorId||'')===String(usuarioActual.id))))return alert('Esta factura no está disponible para su ruta.');
  if(adminAutenticado&&clienteId&&!coincideCliente)return alert('La factura no corresponde al cliente indicado.');
  const lineas=(Array.isArray(venta.lineas)?venta.lineas:[]).map(l=>`<tr><td>${esc(l.nombre||'Producto')}</td><td>${esc(l.cantidad??'—')}</td><td>${l.precio==null?'—':money(l.precio)}</td><td>${money(l.descuento||0)}</td><td><strong>${money(l.total||0)}</strong></td></tr>`).join('');
