@@ -2261,6 +2261,118 @@ function gmcImprimirPlanRutasFiltrado(){
  if(!plan||(plan.filas.length===0&&!(plan.ventasAdminAsignadas||[]).length))return alert('No hay clientes ni facturas asignadas para los filtros seleccionados.');
  const td=valor=>`<td>${esc(valor??'')}</td>`;
  const vistaVendedor=!!usuarioActual&&!adminAutenticado;
+ // HOJA ADMINISTRATIVA DE RUTA: SOLO IMPRESIÓN DEL ADMINISTRADOR. La impresión del vendedor permanece intacta.
+ if(adminAutenticado){
+   // Evitar imprimir una lista incompleta mientras el inventario del vendedor esté en caché.
+   if(typeof gmcAsignacionesListas!=='undefined'&&!gmcAsignacionesListas)
+     return alert('Espere a que las asignaciones de productos se confirmen desde Firestore antes de imprimir la ruta.');
+   const fechaAsignacion=plan.fechaConsulta||today();
+   const idVendedor=String(document.getElementById('rutasFiltroVendedor')?.value||'');
+   if(!idVendedor||idVendedor==='__sin_asignar__')
+     return alert('Seleccione un vendedor en el filtro de Rutas para imprimir sus productos asignados.');
+   const nombresProductos=new Map();
+   for(const a of (db.stockUsuarios||[])){
+     if(String(a.usuarioId)!==idVendedor||String(a.fecha||'')!==fechaAsignacion||a.estado==='anulada'||!(Number(a.cantidad||0)>0))continue;
+     const nombre=String(a.nombre||db.productos.find(p=>String(p.id)===String(a.productoId))?.nombre||'').trim();
+     if(!nombre||nombre.toLocaleLowerCase('es')==='casino')continue;
+     const clave=a.productoId!=null&&String(a.productoId)!==''?'id:'+String(a.productoId):'nombre:'+nombre.toLocaleLowerCase('es');
+     if(!nombresProductos.has(clave))nombresProductos.set(clave,nombre);
+   }
+   const productos=[...nombresProductos.values()].sort((a,b)=>a.localeCompare(b,'es',{numeric:true}));
+   // A4 vertical (7 mm de margen por lado). Anchos calculados según los datos de esta ruta.
+   // La identificación y el importe máximo conservan espacio suficiente para imprimirse en una línea.
+   const anchoPaginaMm=196;
+   const medida=document.createElement('canvas').getContext('2d');
+   const anchoTextoMm=(valor,puntos=6)=>{
+     const texto=String(valor??'');
+     if(!medida)return texto.length*puntos*0.19;
+     medida.font=puntos+'pt Arial';
+     return medida.measureText(texto).width*25.4/96;
+   };
+   const anchosBase={
+     visitado:8,
+     nombre:0,
+     identificacion:Math.max(18,Math.min(33,Math.max(anchoTextoMm('0000000000',6),...plan.filas.map(f=>anchoTextoMm(f.identificacion,6)))+3)),
+     saldo:Math.max(14,Math.min(27,Math.max(anchoTextoMm(money(0),6),...plan.filas.map(f=>anchoTextoMm(money(f.saldo),6)))+3)),
+     cobrado:12,
+     saldoActual:12,
+     observaciones:anchoPaginaMm*0.08 // Conservar el 8 % de Observaciones de la impresión anterior.
+   };
+   const anchoFijo=anchosBase.visitado+anchosBase.identificacion+anchosBase.saldo+anchosBase.cobrado+anchosBase.saldoActual+anchosBase.observaciones;
+   const anchoNombreNecesario=40; // Ancho normal fijo: los nombres largos se ajustan en dos o más líneas.
+   // Cabeceras de productos horizontales, pequeñas; calcular el mínimo que permita hasta tres líneas.
+   const anchoProductoMm=(nombre)=>{
+     const palabras=String(nombre).trim().split(/\s+/).filter(Boolean);
+     const espacio=anchoTextoMm(' ',5.4);
+     // Mantener completas las palabras siempre que quepan en 25 mm.
+     const palabraMayor=Math.max(0,...palabras.map(p=>anchoTextoMm(p,5.4)));
+     const minimo=Math.max(9,Math.min(25,Math.ceil((palabraMayor+2.2)*2)/2));
+     const lineas=(ancho)=>{
+       let usadas=1,actual=0;
+       for(const palabra of palabras){
+         const tam=anchoTextoMm(palabra,5.4);
+         if(tam>ancho){
+           if(actual>0){usadas++;actual=0;}
+           usadas+=Math.ceil(tam/ancho)-1;
+           actual=tam%ancho||ancho;
+         }else if(actual>0&&actual+espacio+tam>ancho){usadas++;actual=tam;}
+         else actual+=(actual?espacio:0)+tam;
+       }
+       return usadas;
+     };
+     for(let ancho=minimo;ancho<=25;ancho+=0.5)if(lineas(ancho-1.4)<=3)return ancho;
+     return 25;
+   };
+   const tamProductos=productos.map(anchoProductoMm);
+   // Reunir tantos productos como entren sin quitar espacio a los nombres, cédulas y anotaciones.
+   const grupos=[];
+   for(let i=0;i<productos.length;){
+     let suma=0;const grupo=[];
+     while(i<productos.length&&grupo.length<6&&
+           (grupo.length===0||anchoFijo+anchoNombreNecesario+suma+tamProductos[i]<=anchoPaginaMm)){
+       grupo.push({nombre:productos[i],ancho:tamProductos[i]});
+       suma+=tamProductos[i];i++;
+     }
+     if(!grupo.length){grupo.push({nombre:productos[i],ancho:tamProductos[i]});i++;}
+     grupos.push(grupo);
+   }
+   // Equilibrar las últimas hojas (p. ej., 4+3 en vez de 5+2) sin perder filas.
+   for(let j=grupos.length-1;j>0;j--){
+     while(grupos[j].length<grupos[j-1].length-1){
+       const candidato=grupos[j-1][grupos[j-1].length-1];
+       const anchoNuevo=grupos[j].reduce((n,p)=>n+p.ancho,0)+candidato.ancho;
+       if(anchoFijo+anchoNombreNecesario+anchoNuevo>anchoPaginaMm)break;
+       grupos[j-1].pop();grupos[j].unshift(candidato);
+     }
+   }
+   if(!grupos.length)grupos.push([]);
+   const rutas=[...new Set(plan.filas.map(f=>String(f.ruta??'').trim()).filter(r=>r&&r!=='—'))].sort((a,b)=>a.localeCompare(b,'es',{numeric:true}));
+   const ruta=plan.ruta&&plan.ruta!=='__sin_ruta__'?plan.ruta:(plan.ruta==='__sin_ruta__'?'Sin ruta':(rutas.join(', ')||'Sin ruta'));
+   const subtitulo='Día: '+(plan.dia||'Todos')+' · Vendedor: '+(plan.vendedor||'Vendedor seleccionado')+' · Ruta: '+ruta+' · Clientes: '+plan.filas.length;
+   const total=plan.filas.reduce((n,f)=>n+Number(f.saldo||0),0);
+   const vencido=plan.filas.reduce((n,f)=>n+Number(f.vencido||0),0);
+   const busqueda=plan.busqueda?'<p><b>Búsqueda:</b> '+esc(plan.busqueda)+'</p>':'';
+   let primerProducto=0;
+   const bloques=grupos.map((grupo,indice)=>{
+     const totalProductosMm=grupo.reduce((n,p)=>n+p.ancho,0);
+     // Mantener el Nombre con ancho normal; el texto largo se distribuye en varias líneas.
+     const anchoNombre=anchoNombreNecesario;
+     const columnas=[anchosBase.visitado,anchoNombre,anchosBase.identificacion,anchosBase.saldo,anchosBase.cobrado,anchosBase.saldoActual,...grupo.map(p=>p.ancho),anchosBase.observaciones];
+     const anchoTablaMm=columnas.reduce((s,mm)=>s+mm,0); // Respetar el ancho real de las columnas sin estirar Nombre.
+     const colgroup='<colgroup>'+columnas.map(mm=>'<col style="width:'+mm.toFixed(2)+'mm">').join('')+'</colgroup>';
+     const encabezados=grupo.map(p=>'<th class="producto"><span>'+esc(p.nombre)+'</span></th>').join('');
+     const filas=plan.filas.map(f=>'<tr><td class="marca">'+(f.visitado?'&#10003;':'&#9633;')+'</td><td class="nombre">'+esc(f.nombre)+'</td><td class="identificacion">'+esc(f.identificacion)+'</td><td class="dinero">'+money(f.saldo)+'</td><td class="manual"></td><td class="manual"></td>'+grupo.map(()=>'<td class="manual producto-celda"></td>').join('')+'<td class="observaciones"></td></tr>').join('');
+     const hasta=primerProducto+grupo.length;
+     const grupoTexto=grupos.length>1?'<p class="numero-hoja">Productos '+(primerProducto+1)+'–'+hasta+' de '+productos.length+' · Grupo '+(indice+1)+' de '+grupos.length+'</p>':'';
+     primerProducto=hasta;
+     return '<section class="grupo"><h1>GMC DISTRIBUCIONES — Rutas · Plan de visitas</h1><p>'+esc(subtitulo)+'</p>'+busqueda+'<p class="resumen">Cuentas por cobrar: '+money(total)+' · Cartera vencida: '+money(vencido)+'</p>'+grupoTexto+'<table style="width:'+anchoTablaMm.toFixed(2)+'mm">'+colgroup+'<thead><tr><th>Visitado</th><th>Nombre</th><th>Identificación</th><th>Saldo por<br>cobrar</th><th>Cobrado</th><th>Saldo<br>actual</th>'+encabezados+'<th>Observa<br>ciones</th></tr></thead><tbody>'+filas+'</tbody></table><footer>Hoja de apoyo manual · Asignaciones del '+esc(fechaAsignacion)+' · Las cantidades se anotan a mano. Imprimir no registra visitas, ventas, abonos ni modifica el inventario.</footer></section>';
+   }).join('');
+   const html='<!doctype html><html lang="es"><head><meta charset="utf-8"><title>GMC - Plan de visitas filtrado</title><style>'+`
+     @page{size:A4 portrait;margin:7mm}*{box-sizing:border-box}body{font:7.6pt Arial,sans-serif;color:#172033;margin:0}h1{font-size:13.2pt;color:#0b3d73;margin:0 0 2.4mm}p{margin:0 0 1.8mm}.resumen{font-weight:bold;margin-bottom:2.4mm}.numero-hoja{font-weight:bold;color:#0b3d73;margin-bottom:1.5mm}.grupo+.grupo{break-before:page;page-break-before:always}.grupo{break-inside:auto}table{width:196mm;max-width:100%;border-collapse:collapse;table-layout:fixed}thead{display:table-header-group}tr{break-inside:avoid;page-break-inside:avoid}th,td{border:1px solid #b8c5d4;padding:0.62mm 0.35mm;line-height:1.04;overflow-wrap:anywhere;word-break:normal;vertical-align:middle}th{background:#eaf3ff;text-align:center;font-weight:bold;font-size:5.1pt;white-space:normal;height:auto}td{font-size:6pt;height:auto}.nombre{white-space:normal;overflow-wrap:anywhere}.identificacion{white-space:nowrap;font-size:6pt}.manual,.producto-celda,.observaciones{height:8mm;background:#fff}.observaciones{white-space:normal}.manual{min-height:8mm}th.producto{height:auto;vertical-align:middle;padding:0.7mm 0.25mm}th.producto span{display:block;width:100%;white-space:normal;overflow-wrap:anywhere;word-break:normal;font-size:5.4pt;line-height:1.1;font-weight:400;letter-spacing:0}.marca{text-align:center;font-size:8.7pt}.dinero{text-align:right;white-space:nowrap;font-size:6pt}footer{font-size:6.2pt;margin-top:2.4mm;color:#475467}thead,tbody{break-inside:auto}thead th:nth-child(1){font-size:4.8pt}thead th:nth-child(2){font-size:5.3pt}thead th:nth-child(3){font-size:4.8pt}thead th:nth-child(4),thead th:nth-child(5),thead th:nth-child(6),thead th:last-child{font-size:4.7pt}
+   `+'</style></head><body>'+bloques+'</body></html>';
+   imprimirDocumentoNativo(html);
+   return;
+ }
  const filas=plan.filas.map(f=>vistaVendedor
    ?`<tr><td class="check">${f.visitado?'&#10003;':'&#9633;'}</td>${td(f.nombre)}<td class="dinero">${money(f.saldo)}</td><td class="num">${esc(f.cuentas)}</td><td class="observacion"></td></tr>`
    :`<tr><td class="check">${f.visitado?'&#10003;':'&#9633;'}</td>${td(f.nombre)}${td(f.razon)}${td(f.identificacion)}<td class="num">${esc(f.cuentas)}</td><td class="dinero">${money(f.saldo)}</td><td class="observacion"></td></tr>`).join('');
