@@ -2294,7 +2294,7 @@ function gmcImprimirPlanRutasFiltrado(){
      nombre:0,
      saldo:Math.ceil((Math.max(anchoTextoMm('Saldo por',4.7,true),anchoTextoMm('cobrar',4.7,true),anchoTextoMm(money(0),6),...plan.filas.map(f=>anchoTextoMm(money(f.saldo),6)))+1.2)*2)/2,
      cobrado:Math.ceil((anchoTextoMm('Cobrado',4.7,true)+1.2)*2)/2,
-     saldoActual:Math.ceil((Math.max(anchoTextoMm('Saldo',4.7,true),anchoTextoMm('actual',4.7,true))+1.2)*2)/2,
+     get saldoActual(){return this.saldo;},
      observaciones:anchoPaginaMm*0.08 // Conservar el 8 % de Observaciones de la impresión anterior.
    };
    const anchoFijo=anchosBase.visitado+anchosBase.saldo+anchosBase.cobrado+anchosBase.saldoActual+anchosBase.observaciones;
