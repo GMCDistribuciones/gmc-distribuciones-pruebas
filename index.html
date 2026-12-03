@@ -878,7 +878,7 @@
 
     <section id="analisis" class="section">
       <div class="card">
-        <h3>📊 Análisis de operaciones</h3>
+        <div class="actions" style="justify-content:space-between;align-items:center"><h3>📊 Análisis de operaciones</h3><button type="button" class="btn btn-light no-print" id="gmcAnalisisCambiarBoton" style="display:none" onclick="gmcAnalisisCambiar()">🔐 Cambiar clave privada</button></div>
         <p class="muted" style="font-size:12px;margin:0 0 12px">Reportes elaborados con los registros existentes de ventas, rutas de clientes, vendedores, compras y gastos.</p>
         <div class="toolbar">
           <div><label>Desde</label><input type="date" id="dashDesde"></div>
@@ -1264,6 +1264,11 @@ function go(id){
   if(usuarioActual&&!adminAutenticado&&!['misModulos','administrador','miCierre','misCreditos','misGastosOperativos','gmcMovimientosCliente'].includes(id)&&!puedeEntrarModulo(id)&&!rutasAutorizadas){alert('Su usuario no tiene permiso para este módulo');return}
   if(!usuarioActual&&!adminAutenticado&&cargarUsuarios().length&&['ventas','clientes','rutas','rutasHistoricas'].includes(id)){abrirLoginUsuario();return}
   const seccion=document.getElementById(id);if(!seccion)return;
+  // GMC: sólo el acceso administrativo a Análisis exige la verificación privada.
+  if(id==='analisis'&&adminAutenticado&&!window.gmcAnalisisAutorizado?.()){
+    window.gmcAnalisisSolicitar?.();return;
+  }
+  if(id!=='analisis')window.gmcAnalisisBloquear?.();
   document.querySelectorAll('.section').forEach(x=>x.classList.remove('active'));
   seccion.classList.add('active');
   document.querySelectorAll('.nav-btn').forEach(b=>b.classList.toggle('active',b.dataset.sec===id||!!(id in TITULOS_ADMIN&&b.dataset.sec==='administrador')));
@@ -1275,7 +1280,7 @@ function go(id){
 
 document.querySelectorAll('.nav-btn').forEach(b=>b.onclick=()=>go(b.dataset.sec));
 function openModal(title,html){devolverFormularioAsignacionLote();document.getElementById('modalTitle').textContent=title;document.getElementById('modalBody').innerHTML=html;document.getElementById('modal').classList.add('show')}
-function cerrarModal(){if(document.body.classList.contains('sesion-bloqueada'))return;window.gmcSalirAutorizacionClienteFirebase?.();devolverFormularioAsignacionLote();edicionAdministradorIdentificada=false;solicitudClientePendiente=null;autorizacionClienteEdicion='';document.getElementById('modal').classList.remove('show')}
+function cerrarModal(){if(document.body.classList.contains('sesion-bloqueada'))return;window.gmcAnalisisCancelarDialogo?.();window.gmcSalirAutorizacionClienteFirebase?.();devolverFormularioAsignacionLote();edicionAdministradorIdentificada=false;solicitudClientePendiente=null;autorizacionClienteEdicion='';document.getElementById('modal').classList.remove('show')}
 function esc(s){return String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]))}
 function deleteBy(tipo,id){if(tipo==='proveedores')return window.gmcEliminarProveedorFirebase(id);if(tipo==='clientes'||tipo==='productos')return window.gmcEliminarMaestroFirebase(tipo,id);if(tipo==='gastos')return solicitarEliminarGastoAdmin(id);if(tipo==='clientes'&&usuarioActual&&!adminAutenticado){if(autorizacionClienteBorrado!==String(id))return solicitarClaveAdministradorCliente('borrar',id);autorizacionClienteBorrado='';}if(tipo==='productos'&&((db.stockUsuarios||[]).some(a=>a.productoId===id&&a.estado==='abierta'&&a.restante>0)||Number(registro.unidadesAsignadas||0)>0))return alert('Este producto tiene existencias asignadas en Firestore. No puede eliminarlo hasta que regresen al inventario central.');if(!confirm('¿Eliminar este registro?'))return;audit('ELIMINAR',tipo+' '+id);db[tipo]=db[tipo].filter(x=>x.id!==id);save()}
 
@@ -2064,6 +2069,7 @@ function imprimirCarteraPendienteFiltrada(){
 
 // Analítica de cartera pendiente: mismos filtros generales de Análisis, sin modificar los créditos.
 function renderAnaliticaCarteraPendiente(){
+  if(!gmcAnalisisPermiteRender())return;
   const tabla=document.getElementById('anCpTabla'),resumen=document.getElementById('anCpResumen'),grafico=document.getElementById('anCpGrafico');
   if(!tabla||!resumen||!grafico)return;
   const desde=document.getElementById('dashDesde').value,hasta=document.getElementById('dashHasta').value;
@@ -3482,6 +3488,7 @@ function guardarDevolucion(){
 }
 function esDevuelta(id){return db.devoluciones.some(d=>d.ventaId===id)||db.ventas.some(v=>v.id===id&&(v.estado==='anulada'||v.anulada===true))}
 function actualizarPanelAnalisis(){
+  if(!gmcAnalisisPermiteRender())return;
   const desde=document.getElementById('dashDesde').value, hasta=document.getElementById('dashHasta').value;
   if(desde&&hasta&&desde>hasta)return alert('La fecha inicial no puede ser posterior a la fecha final');
   renderAnalisis();
@@ -4567,7 +4574,14 @@ function graficoPastelAnalisis(items,formatter,leyendaVacia){
   const leyenda=items.map((x,i)=>`<div style="display:flex;align-items:baseline;gap:8px;font-size:12px;min-width:0"><span style="flex:0 0 11px;width:11px;height:11px;border-radius:3px;background:${colores[i]}"></span><span style="flex:1;overflow-wrap:anywhere">${esc(String(x.label||''))}</span><strong style="white-space:nowrap">${formatter(valores[i])} · ${(Math.abs(valores[i])/total*100).toFixed(1)}%</strong></div>`).join('');
   return `<div style="display:flex;gap:22px;align-items:center;flex-wrap:wrap"><div role="img" aria-label="${esc(titulo)}" style="width:min(290px,76vw);height:auto;aspect-ratio:1/1;flex:0 0 min(290px,76vw);border-radius:50%;background:conic-gradient(${segmentos.join(',')})"></div><div style="display:grid;gap:9px;flex:1 1 230px;min-width:0">${leyenda}</div></div>${valores.some(v=>v<0)?'<p class="muted" style="font-size:11px;margin-top:8px">Los sectores representan magnitudes absolutas; los importes negativos mantienen su signo en la leyenda.</p>':''}`;
 }
+// Impide el cálculo/renderizado administrativo en segundo plano antes de la autorización.
+function gmcAnalisisPermiteRender(){
+  if(document.body.classList.contains('sesion-bloqueada'))return false;
+  if(!document.getElementById('analisis')?.classList.contains('active'))return false;
+  return adminAutenticado?window.gmcAnalisisAutorizado?.()===true:!!usuarioActual&&puedeEntrarModulo('analisis');
+}
 function renderAnalisis(){
+  if(!gmcAnalisisPermiteRender())return;
   const seccion=document.getElementById('analisis');
   if(!seccion||!document.getElementById('anHistorialVentas'))return;
   const d=document.getElementById('dashDesde').value,h=document.getElementById('dashHasta').value;
@@ -5356,6 +5370,75 @@ let stopPerfilesGMC=null;
 let stopPerfilActualGMC=null;
 let inicioPendienteGMC=false;
 let gmcEfectuandoSalida=false;
+
+// GMC Análisis privado V1. Verificación de credenciales por Cloud Function.
+// No se almacena ninguna credencial ni autorización en localStorage/sessionStorage.
+const gmcAnalisisAdminUid='vBVz2PJ3ReUn2DXFR4ALoCAh17s2';
+const gmcAnalisisCallable=httpsCallable(gmcFuncionesVentasAdmin,'gmcAccesoAnalisisPrivado',{timeout:65000});
+const gmcAnalisisOriginal=document.getElementById('analisis').innerHTML;
+let gmcAnalisisSesion=null,gmcAnalisisTimer=null,gmcAnalisisGeneracion=0;
+function gmcAnalisisEsAdmin(){return adminAutenticado&&firebaseRolGMC==='admin'&&firebaseAuthGMC.currentUser?.uid===gmcAnalisisAdminUid&&!document.body.classList.contains('sesion-bloqueada');}
+window.gmcAnalisisAutorizado=()=>gmcAnalisisEsAdmin()&&gmcAnalisisSesion?.uid===firebaseAuthGMC.currentUser?.uid&&Date.now()<gmcAnalisisSesion.hasta;
+function gmcAnalisisLimpiar(){
+ const sec=document.getElementById('analisis');if(!sec)return;
+ sec.innerHTML=gmcAnalisisOriginal;
+ document.getElementById('dashDesde').value=today().slice(0,8)+'01';document.getElementById('dashHasta').value=today();
+ sec.classList.remove('active');
+}
+window.gmcAnalisisCancelarDialogo=()=>{
+ const form=document.getElementById('gmcAnalisisFormulario');if(!form)return;
+ gmcAnalisisGeneracion++;form.querySelectorAll('input').forEach(x=>x.value='');form.remove();
+};
+window.gmcAnalisisBloquear=()=>{
+ const form=document.getElementById('gmcAnalisisFormulario');
+ const sec=document.getElementById('analisis');const limpiar=!!gmcAnalisisSesion||!!sec?.classList.contains('active');
+ gmcAnalisisGeneracion++;gmcAnalisisSesion=null;clearTimeout(gmcAnalisisTimer);gmcAnalisisTimer=null;
+ if(form){window.gmcAnalisisCancelarDialogo();document.getElementById('modal').classList.remove('show');}
+ if(limpiar)gmcAnalisisLimpiar();
+};
+window.gmcAnalisisValidarSesion=uid=>{if((gmcAnalisisSesion||document.getElementById('gmcAnalisisFormulario'))&&uid!==gmcAnalisisAdminUid)window.gmcAnalisisBloquear();};
+function gmcAnalisisExpirar(){
+ if(gmcAnalisisSesion&&!window.gmcAnalisisAutorizado()){
+  const estaba=document.getElementById('analisis')?.classList.contains('active');window.gmcAnalisisBloquear();
+  if(estaba&&gmcAnalisisEsAdmin())go('administrador');
+ }
+}
+document.addEventListener('visibilitychange',gmcAnalisisExpirar);
+window.addEventListener('pagehide',()=>{if(gmcAnalisisSesion||document.getElementById('gmcAnalisisFormulario'))window.gmcAnalisisBloquear();});
+window.addEventListener('pageshow',e=>{if(e.persisted&&gmcAnalisisEsAdmin()&&!document.querySelector('.section.active'))go('administrador');});
+window.addEventListener('focus',gmcAnalisisExpirar);
+function gmcAnalisisCampos(prefijo,nuevos=false){return `<div class="c6"><label for="${prefijo}Cedula">${nuevos?'Nueva cédula':'Número de cédula'}</label><input id="${prefijo}Cedula" type="password" inputmode="numeric" maxlength="10" pattern="[0-9]{10}" required autocomplete="off"></div>
+ <div class="c6"><label for="${prefijo}Clave">${nuevos?'Nueva contraseña privada':'Contraseña privada'}</label><input id="${prefijo}Clave" type="password" minlength="12" maxlength="128" required autocomplete="${nuevos?'new-password':'off'}"></div>
+ <div class="c6"><label for="${prefijo}Pin">${nuevos?'Nuevo PIN':'PIN de 6 dígitos'}</label><input id="${prefijo}Pin" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required autocomplete="off"></div>
+ ${nuevos?`<div class="c6"><label for="${prefijo}ConfirmarClave">Repita nueva contraseña</label><input id="${prefijo}ConfirmarClave" type="password" minlength="12" maxlength="128" required autocomplete="new-password"></div><div class="c6"><label for="${prefijo}ConfirmarPin">Repita nuevo PIN</label><input id="${prefijo}ConfirmarPin" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required autocomplete="off"></div>`:''}`;}
+function gmcAnalisisLeer(prefijo){return {cedula:document.getElementById(prefijo+'Cedula').value,clave:document.getElementById(prefijo+'Clave').value,pin:document.getElementById(prefijo+'Pin').value};}
+function gmcAnalisisDialogo(cambio){
+ if(!gmcAnalisisEsAdmin()||(cambio&&!window.gmcAnalisisAutorizado()))return;
+ window.gmcAnalisisCancelarDialogo();
+ openModal(cambio?'Cambiar credenciales privadas de Análisis':'🔐 Acceso privado a Análisis',`<form id="gmcAnalisisFormulario"><p class="note">${cambio?'Ingrese las tres credenciales actuales y las nuevas. No puede restablecerlas desde Usuarios y permisos.':'Ingrese las tres credenciales privadas. La autorización se verifica en el servidor y dura hasta 10 minutos o hasta salir del módulo.'}</p><div class="row">${gmcAnalisisCampos('gmcAnalisisActual')}</div>${cambio?`<h4>Nuevas credenciales</h4><div class="row">${gmcAnalisisCampos('gmcAnalisisNueva',true)}</div>`:''}<p id="gmcAnalisisEstado" class="note" aria-live="polite"></p><div class="actions"><button class="btn btn-primary" type="submit">${cambio?'Guardar credenciales':'Verificar e ingresar'}</button><button class="btn btn-light" type="button" onclick="cerrarModal()">Cancelar</button></div></form>`);
+ const form=document.getElementById('gmcAnalisisFormulario');const gen=++gmcAnalisisGeneracion;
+ form.addEventListener('submit',async e=>{
+  e.preventDefault();if(!gmcAnalisisEsAdmin()||gen!==gmcAnalisisGeneracion||form.dataset.ocupado==='1'||(cambio&&!window.gmcAnalisisAutorizado()))return;
+  const estado=document.getElementById('gmcAnalisisEstado');const datos={accion:cambio?'cambiar':'verificar',actual:gmcAnalisisLeer('gmcAnalisisActual')};
+  if(cambio){datos.nueva=gmcAnalisisLeer('gmcAnalisisNueva');if(datos.nueva.clave!==document.getElementById('gmcAnalisisNuevaConfirmarClave').value||datos.nueva.pin!==document.getElementById('gmcAnalisisNuevaConfirmarPin').value){estado.textContent='Las nuevas credenciales no coinciden.';return;}}
+  form.dataset.ocupado='1';form.querySelector('button[type="submit"]').disabled=true;estado.textContent='Verificando con el servidor…';
+  form.querySelectorAll('input').forEach(x=>x.value='');
+  try{
+   const resultado=(await gmcAnalisisCallable(datos)).data;
+   if(gen!==gmcAnalisisGeneracion||!form.isConnected||!document.getElementById('modal').classList.contains('show')||!gmcAnalisisEsAdmin()||(cambio&&!window.gmcAnalisisAutorizado()))return;
+   if(cambio){if(resultado?.estado!=='cambiado')throw Error('El servidor no confirmó el cambio.');cerrarModal();window.gmcAnalisisBloquear();go('administrador');alert('Credenciales privadas cambiadas. Ingrese nuevamente a Análisis.');return;}
+   if(resultado?.estado!=='autorizado'||resultado.duracionMs!==600000)throw Error('El servidor no confirmó la autorización.');
+   cerrarModal();gmcAnalisisSesion={uid:firebaseAuthGMC.currentUser.uid,hasta:Date.now()+resultado.duracionMs};
+   clearTimeout(gmcAnalisisTimer);gmcAnalisisTimer=setTimeout(gmcAnalisisExpirar,resultado.duracionMs+10);
+   go('analisis');document.getElementById('gmcAnalisisCambiarBoton').style.display='';
+  }catch(err){if(gen===gmcAnalisisGeneracion&&form.isConnected){const code=err?.code||'';estado.textContent=code==='functions/permission-denied'?'Credenciales privadas incorrectas o acceso no autorizado.':code==='functions/resource-exhausted'?'Acceso temporalmente bloqueado. Intente después de 15 minutos.':code==='functions/failed-precondition'?'Configuración privada no disponible. Si es el alta inicial, el propietario debe configurarla desde Terminal.':code==='functions/invalid-argument'?'Revise el formato de las credenciales: cédula de 10 dígitos, contraseña de 12 a 128 caracteres y PIN de seis dígitos no trivial.':'No se pudo verificar con el servidor. No se concedió acceso.';}}
+  finally{if(form.isConnected){form.dataset.ocupado='0';form.querySelector('button[type="submit"]').disabled=false;}}
+ });
+ document.getElementById('gmcAnalisisActualCedula').focus();
+}
+window.gmcAnalisisSolicitar=()=>{gmcAnalisisExpirar();gmcAnalisisDialogo(false);};
+window.gmcAnalisisCambiar=()=>gmcAnalisisDialogo(true);
+// Fin de GMC Análisis privado V1.
 const htmlGMC=s=>esc(String(s??''));
 function mensajeFirebaseGMC(error){
   const code=error?.code||'';
@@ -5392,6 +5475,7 @@ function modalEntradaFirebaseGMC(tipo='usuario'){
   document.getElementById('fbLoginEmail')?.focus();
 }
 function bloquearFirebaseGMC(tipo='usuario'){
+  window.gmcAnalisisBloquear?.();
   gmcDetenerMaestrosFirebase();
   if(stopPerfilesGMC){stopPerfilesGMC();stopPerfilesGMC=null;}
   if(stopPerfilActualGMC){stopPerfilActualGMC();stopPerfilActualGMC=null;}
@@ -5482,6 +5566,7 @@ window.gmcIngresarFirebase=async(tipo='usuario')=>{
 };
 window.bloquearAplicativo=async()=>{
   if(gmcEfectuandoSalida)return;
+  window.gmcAnalisisBloquear?.();
   gmcEfectuandoSalida=true;
   try{await signOut(firebaseAuthGMC);}catch(e){console.warn('No se pudo cerrar Firebase:',e)}
   gmcEfectuandoSalida=false;
@@ -5570,6 +5655,7 @@ window.guardarEdicionAdministrador=async()=>{
 // automáticamente la última sesión de Firebase (administrador o vendedor).
 // Si Firebase cierra inesperadamente una sesión activa, se vuelve al acceso.
 onAuthStateChanged(firebaseAuthGMC,user=>{
+  window.gmcAnalisisValidarSesion?.(user?.uid);
   if(gmcEfectuandoSalida||inicioPendienteGMC)return;
   if(!user&&!document.body.classList.contains('sesion-bloqueada'))bloquearFirebaseGMC();
 });
@@ -5778,6 +5864,7 @@ const gmcMaestroEstado=(tipo,texto)=>{
 // al entrar en un módulo que realmente las necesita (no se vuelven a descargar al navegar).
 const gmcConsultasAdminIniciadas=new Set();
 function gmcActivarConsultasSegunModulo(modulo){
+ if(modulo==='analisis'&&!window.gmcAnalisisAutorizado?.())return;
  if(firebaseRolGMC!=='admin'||!adminAutenticado||!gmcMasterSesion||
     firebaseAuthGMC.currentUser?.uid!==gmcMasterSesion||
     document.body.classList.contains('sesion-bloqueada'))return;
