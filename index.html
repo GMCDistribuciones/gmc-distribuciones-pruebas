@@ -458,6 +458,7 @@
           <button class="btn btn-primary" onclick="renderVentas()">Filtrar</button>
         </div>
         <p id="gmcVentaCorreccionPendiente" class="note" style="display:none;margin:10px 0" aria-live="polite"></p>
+        <p id="gmcReasignacionPendiente" class="note" style="display:none;margin:10px 0" aria-live="polite"></p>
         <div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Documento</th><th>Cliente</th><th>Ruta</th><th>Usuario</th><th>Total</th><th>Cobro</th><th>Abonado</th><th>Saldo</th><th></th></tr></thead><tbody id="tbVentas"></tbody></table></div>
       </div>
     </section>
@@ -1955,15 +1956,15 @@ function registrosCarteraPendiente(){
     }
   }
   const usuarios=new Map(cargarUsuarios().map(u=>[String(u.id),u.usuario]));
-  return [...(db.ventas||[]),...gmcCarteraAperturaVentas()].filter(v=>v.formaPago==='credito'&&!esDevuelta(v.id)&&saldoCredito(v)>0).map(v=>{
+  return [...(db.ventas||[]),...gmcCarteraAperturaVentas()].filter(v=>v.formaPago==='credito'&&!esDevuelta(v.id)&&saldoCredito(v)>0&&(!v.cobroResponsableId||adminAutenticado||!usuarioActual||creditoPerteneceUsuario(v))).map(v=>{
     let c=clientes.get(String(v.terceroId||''));
     // Para ventas antiguas sin ID, usar el nombre solo cuando no sea ambiguo.
     if(!c&&!v.terceroId){const posibles=alias.get(norm(v.tercero));if(posibles?.size===1)c=clientes.get([...posibles][0]);}
     // Las facturas delegadas por administración pertenecen al vendedor de la factura,
     // aunque la ficha del cliente tenga otro responsable. Los demás casos no cambian.
     const esFacturaDelegada=v.ventaAdminAtribuida===true||v.ventaAdminDelegada===true;
-    const idVendedor=String(esFacturaDelegada?(v.usuarioVentaId||c?.vendedorId||''):(c?.vendedorId||v.usuarioVentaId||''));
-    const vendedor=esFacturaDelegada
+    const idVendedor=String(v.cobroResponsableId|| (esFacturaDelegada?(v.usuarioVentaId||c?.vendedorId||''):(c?.vendedorId||v.usuarioVentaId||'')));
+    const vendedor=v.cobroResponsableId?(usuarios.get(idVendedor)||gmcCobroResponsableNombre(v)):esFacturaDelegada
       ?((v.usuarioVentaId?usuarios.get(String(v.usuarioVentaId)):'')||v.usuarioVenta||c?.vendedorNombre||'Sin asignar')
       :((c?.vendedorId?(usuarios.get(idVendedor)||c.vendedorNombre):'')||
         (v.usuarioVentaId?usuarios.get(String(v.usuarioVentaId)):'')||v.usuarioVenta||'Sin asignar');
@@ -2491,7 +2492,7 @@ function gmcImprimirHojaVisitasFinalizada(){
   for(const v of (db.ventas||[])){
     const id=resolverId(v);
     if(!id||esDevuelta(v.id))continue;
-    if(String(v.fecha||'')===fecha){
+    if(String(v.fecha||'')===fecha&&(!v.cobroResponsableId||gmcVentaPropiaOriginal(v))){
       const lineas=(Array.isArray(v.lineas)?v.lineas:[]).map(l=>{
         const cant=Number(l?.cantidad||0);
         return String(l.nombre||'Producto')+' × '+(Number.isFinite(cant)?String(cant):'—');
@@ -2501,7 +2502,7 @@ function gmcImprimirHojaVisitasFinalizada(){
       agregar(id,'Venta',String(v.numero||'S/N'),metodoDetalle(v),cobrar(v.total),inicial,lineas||'Sin detalle de productos');
     }
     if(v.formaPago==='credito')for(const p of (Array.isArray(v.abonosPosteriores)?v.abonosPosteriores:[])){
-      if(String(p?.fecha||'')!==fecha)continue;
+      if(String(p?.fecha||'')!==fecha||!gmcCobroAbonoPropio(v,p))continue;
       agregar(id,'Abono a crédito',String(v.numero||'S/N'),metodoDetalle(p),0,cobrar(p.valor),'Abono recibido en la fecha de la hoja');
     }
   }
@@ -2588,12 +2589,12 @@ function gmcRutasDeudasAnterioresCompletas(){
 // Las pendientes permanecen visibles; las ya pagadas figuran solo el día de emisión.
 function gmcRutasVentasAdminAsignadas(idVendedor='',fecha=today()){
  return (db.ventas||[]).filter(v=>
-  (v.ventaAdminAtribuida===true||v.ventaAdminDelegada===true)
-  &&!!v.usuarioVentaId
-  &&(!idVendedor||String(v.usuarioVentaId)===String(idVendedor))
+  (v.cobroResponsableId?(v.formaPago==='credito'&&saldoCredito(v)>0):(v.ventaAdminAtribuida===true||v.ventaAdminDelegada===true))
+  &&!!gmcCobroResponsableId(v)
+  &&(!idVendedor||gmcCobroResponsableId(v)===String(idVendedor))
   &&!esDevuelta(v.id)
   &&(String(v.fecha||'')===fecha||(v.formaPago==='credito'&&saldoCredito(v)>0))
- ).sort((a,b)=>String(a.usuarioVenta||'').localeCompare(String(b.usuarioVenta||''),'es')||
+ ).sort((a,b)=>String(a.cobroResponsableId?gmcCobroResponsableNombre(a):a.usuarioVenta||'').localeCompare(String(b.cobroResponsableId?gmcCobroResponsableNombre(b):b.usuarioVenta||''),'es')||
   String(a.numero||'').localeCompare(String(b.numero||''),'es',{numeric:true}));
 }
 // Rutas: consulta sin escrituras contables. Los vendedores ven solo sus clientes asignados.
@@ -2694,6 +2695,7 @@ function renderRutas(modo='diario'){
   const creditosPorCliente=new Map();
   for(const v of [...(db.ventas||[]),...(esHistorico?gmcRutasDeudasAnterioresCompletas():gmcCarteraAperturaVentas())]){
     if(v.formaPago!=='credito')continue;
+    if(esUsuarioRuta&&v.cobroResponsableId&&gmcCobroResponsableAlCorte(v,esHistorico?fechaConsulta:'')!==idUsuario)continue;
     const saldoCorte=esHistorico?gmcRutasSaldoAlCorte(v,fechaConsulta):(esDevuelta(v.id)?null:saldoCredito(v));
     if(saldoCorte==null||saldoCorte<=0)continue;
     let id=String(v.terceroId||'');
@@ -2720,7 +2722,7 @@ function renderRutas(modo='diario'){
     };
     for(const v of (db.ventas||[])){
       if(!esHistorico&&(v.estado==='anulada'||v.anulada===true))continue; // Factura anulada: no sumar cobros en Rutas.
-      if(esHistorico&&!creditoPerteneceUsuario(v))continue;
+      if(esHistorico&&!v.cobroResponsableId&&!creditoPerteneceUsuario(v))continue;
       const dev=(db.devoluciones||[]).find(d=>String(d.ventaId)===String(v.id));
       if(dev&&(!esHistorico||!dev.fecha||String(dev.fecha)<=fechaConsulta))continue;
       let clienteId=String(v.terceroId||'');
@@ -2731,14 +2733,14 @@ function renderRutas(modo='diario'){
       if(!idsClientes.has(clienteId))continue;
       // Saldo previo del crédito existente antes de hoy, incluyendo lo que se abonó hoy.
       // Las nuevas ventas a crédito de hoy solo entran en el saldo actualizado.
-      if(v.formaPago==='credito'&&String(v.fecha||'')<fechaHoyCobros){
+      if(v.formaPago==='credito'&&String(v.fecha||'')<fechaHoyCobros&&(!v.cobroResponsableId||gmcCobroResponsableAlCorte(v,esHistorico?fechaConsulta:'')===idUsuario)){
         const abonosHoy=(Array.isArray(v.abonosPosteriores)?v.abonosPosteriores:[])
-          .filter(p=>p?.fecha===fechaHoyCobros)
+          .filter(p=>p?.fecha===fechaHoyCobros&&gmcCobroAbonoPropio(v,p))
           .reduce((ac,p)=>ac+centavosCobro(p.valor),0);
         const alCorte=esHistorico?gmcRutasSaldoAlCorte(v,fechaConsulta):saldoCredito(v);
         if(alCorte!=null)sumarSaldoAnterior(clienteId,centavosCobro(alCorte)+abonosHoy);
       }
-      if(v.fecha===fechaHoyCobros){
+      if(v.fecha===fechaHoyCobros&&(!v.cobroResponsableId||gmcVentaPropiaOriginal(v))){
         if(['efectivo','transferencia','mixto','cheque'].includes(v.formaPago)){
           sumarCobro(clienteId,centavosCobro(v.total));
         }else if(v.formaPago==='credito'){
@@ -2749,7 +2751,7 @@ function renderRutas(modo='diario'){
       }
       if(v.formaPago==='credito'){
         for(const p of (Array.isArray(v.abonosPosteriores)?v.abonosPosteriores:[])){
-          if(p?.fecha===fechaHoyCobros)sumarCobro(clienteId,centavosCobro(p.valor));
+          if(p?.fecha===fechaHoyCobros&&gmcCobroAbonoPropio(v,p))sumarCobro(clienteId,centavosCobro(p.valor));
         }
       }
     }
@@ -2777,7 +2779,7 @@ function renderRutas(modo='diario'){
     const idsRutaVisible=new Set(clientes.filter(c=>gmcCoincideCliente25(c,busquedaRutas)).map(c=>String(c.id)));
     for(const v of (db.ventas||[])){
       if(!esHistorico&&(v.estado==='anulada'||v.anulada===true))continue; // Factura anulada: no sumar productos en Rutas.
-      if(String(v.fecha||'')!==fechaProductos||!creditoPerteneceUsuario(v))continue;
+      if(String(v.fecha||'')!==fechaProductos||!gmcVentaPropiaOriginal(v))continue;
       const dev=(db.devoluciones||[]).find(d=>String(d.ventaId)===String(v.id));
       if(dev&&(!esHistorico||!dev.fecha||String(dev.fecha)<=fechaConsulta))continue;
       let clienteId=String(v.terceroId||'');
@@ -2849,15 +2851,15 @@ function renderRutas(modo='diario'){
   // No altera el vendedor de la ficha, las visitas, los saldos ni los cierres.
   const panelDelegados=(moduloHistorico?null:campo('gmcCobrosDelegadosRutas'));
   const delegados=!esHistorico&&(esUsuarioRuta||esAdmin)
-    ?gmcRutasVentasAdminAsignadas(esUsuarioRuta?idUsuario:(vendedorElegido==='__sin_asignar__'?'__ninguno__':vendedorElegido),fechaConsulta)
+    ?gmcRutasVentasAdminAsignadas(esUsuarioRuta?idUsuario:(vendedorElegido==='__sin_asignar__'?'__ninguno__':vendedorElegido),fechaConsulta).filter(v=>!v.cobroResponsableId||!clientes.some(c=>String(c.id)===String(v.terceroId)&&gmcCoincideCliente25(c,busquedaRutas)))
     :[];
   if(panelDelegados){
     panelDelegados.style.display=delegados.length?'':'none';
-    panelDelegados.innerHTML=delegados.length?`<h3 style="margin:0 0 6px">💳 Ventas asignadas por Administrador</h3><p class="muted" style="font-size:12px">Facturas a cargo del vendedor indicado, aunque el cliente pertenezca a otra ruta. Los créditos pendientes permanecen visibles para cobrar; otras ventas se muestran el día en que fueron registradas. No se añaden clientes, visitas ni importes a los totales de la ruta.</p><div class="table-wrap"><table><thead><tr>${esAdmin?'<th>Vendedor</th>':''}<th>Factura</th><th>Cliente</th><th>Fecha</th><th>Forma de pago</th><th>Total</th><th>Saldo</th><th>Acciones</th></tr></thead><tbody>${delegados.map(v=>`<tr>${esAdmin?`<td>${esc(v.usuarioVenta||nombresUsuarios.get(String(v.usuarioVentaId))||'Vendedor asignado')}</td>`:''}<td>${esc(v.numero||'S/N')}</td><td>${esc(v.tercero||'')}</td><td>${esc(v.fecha||'')}</td><td>${esc(detalleFormaCobro(v))}</td><td>${money(v.total)}</td><td><strong>${v.formaPago==='credito'?money(saldoCredito(v)):'—'}</strong></td><td><button type="button" class="btn btn-light" style="padding:7px 10px" data-venta-id="${esc(v.id)}" onclick="gmcVerVentaAdminAsignadaEnRutas(this.dataset.ventaId)">👁 Ver factura</button> ${esUsuarioRuta&&v.formaPago==='credito'&&saldoCredito(v)>0?`<button type="button" class="btn btn-success" style="padding:7px 10px" data-venta-id="${esc(v.id)}" onclick="gmcCobrarVentaDelegadaRutas(this.dataset.ventaId)">Abonar</button>`:''}</td></tr>`).join('')}</tbody></table></div>`:'';
+    panelDelegados.innerHTML=delegados.length?`<h3 style="margin:0 0 6px">💳 Ventas asignadas por Administrador</h3><p class="muted" style="font-size:12px">Facturas a cargo del vendedor indicado, aunque el cliente pertenezca a otra ruta. Los créditos pendientes permanecen visibles para cobrar; otras ventas se muestran el día en que fueron registradas. No se añaden clientes, visitas ni importes a los totales de la ruta.</p><div class="table-wrap"><table><thead><tr>${esAdmin?'<th>Vendedor</th>':''}<th>Factura</th><th>Cliente</th><th>Fecha</th><th>Forma de pago</th><th>Total</th><th>Saldo</th><th>Acciones</th></tr></thead><tbody>${delegados.map(v=>`<tr>${esAdmin?`<td>${esc(v.cobroResponsableId?(nombresUsuarios.get(gmcCobroResponsableId(v))||gmcCobroResponsableNombre(v)):(v.usuarioVenta||nombresUsuarios.get(String(v.usuarioVentaId))||'Vendedor asignado'))}</td>`:''}<td>${esc(v.numero||'S/N')}</td><td>${esc(v.tercero||'')}</td><td>${esc(v.fecha||'')}</td><td>${esc(detalleFormaCobro(v))}</td><td>${money(v.total)}</td><td><strong>${v.formaPago==='credito'?money(saldoCredito(v)):'—'}</strong></td><td><button type="button" class="btn btn-light" style="padding:7px 10px" data-venta-id="${esc(v.id)}" onclick="gmcVerVentaAdminAsignadaEnRutas(this.dataset.ventaId)">👁 Ver factura</button> ${esUsuarioRuta&&v.formaPago==='credito'&&saldoCredito(v)>0?`<button type="button" class="btn btn-success" style="padding:7px 10px" data-venta-id="${esc(v.id)}" onclick="gmcCobrarVentaDelegadaRutas(this.dataset.ventaId)">Abonar</button>`:''}</td></tr>`).join('')}</tbody></table></div>`:'';
   }
   const filasFiltradas25=filasRutas25.filter(f=>gmcCoincideCliente25(f.cliente,busquedaRutas));
   // Guardar en memoria todas las filas que cumplen los filtros, no solo la página visible.
-  const nuevoPlanRutas={dia:diaElegido,vendedor:vendedorSel.selectedOptions?.[0]?.textContent||'',ruta:filtroRuta,busqueda:busquedaRutas,fechaConsulta,esHistorico,esUsuarioRuta,visitasConfirmadas,columnasProductos:columnasProductosHoyRutas.map(([,nombre])=>nombre),filas:filasFiltradas25.map(f=>f.impresion),ventasAdminAsignadas:delegados.map(v=>({id:String(v.id),numero:v.numero||'S/N',cliente:v.tercero||'',vendedor:v.usuarioVenta||nombresUsuarios.get(String(v.usuarioVentaId))||'Vendedor asignado',fecha:v.fecha||'',forma:detalleFormaCobro(v),total:Number(v.total||0),saldo:v.formaPago==='credito'?saldoCredito(v):null}))};
+  const nuevoPlanRutas={dia:diaElegido,vendedor:vendedorSel.selectedOptions?.[0]?.textContent||'',ruta:filtroRuta,busqueda:busquedaRutas,fechaConsulta,esHistorico,esUsuarioRuta,visitasConfirmadas,columnasProductos:columnasProductosHoyRutas.map(([,nombre])=>nombre),filas:filasFiltradas25.map(f=>f.impresion),ventasAdminAsignadas:delegados.map(v=>({id:String(v.id),numero:v.numero||'S/N',cliente:v.tercero||'',vendedor:v.cobroResponsableId?(nombresUsuarios.get(gmcCobroResponsableId(v))||gmcCobroResponsableNombre(v)):(v.usuarioVenta||nombresUsuarios.get(String(v.usuarioVentaId))||'Vendedor asignado'),fecha:v.fecha||'',forma:detalleFormaCobro(v),total:Number(v.total||0),saldo:v.formaPago==='credito'?saldoCredito(v):null}))};
   if(moduloHistorico)gmcPlanRutasHistoricasParaImprimir=nuevoPlanRutas;else gmcPlanRutasParaImprimir=nuevoPlanRutas;
   const paginaRutas25=gmcPagina25(filasFiltradas25,moduloHistorico?gmcPaginaRutasHistoricas25:gmcPaginaRutas25);
   if(moduloHistorico)gmcPaginaRutasHistoricas25=paginaRutas25.pagina;else gmcPaginaRutas25=paginaRutas25.pagina;
@@ -2886,7 +2888,8 @@ function gmcVerFacturaCompletaDesdeRutas(id,clienteId='',fechaCorte=''){
  if(!venta||venta.formaPago!=='credito'||saldoFecha==null||saldoFecha<=0||(!historica&&esDevuelta(venta.id)))return alert('Esta factura ya no está disponible en la cartera de la ruta.');
  const cliente=(db.clientes||[]).find(c=>String(c.id)===String(clienteId));
  const asignacionDelegada=!!usuarioActual&&!adminAutenticado&&
-  (venta.ventaAdminAtribuida===true||venta.ventaAdminDelegada===true)&&creditoPerteneceUsuario(venta);
+  (venta.cobroResponsableId||venta.ventaAdminAtribuida===true||venta.ventaAdminDelegada===true)&&creditoPerteneceUsuario(venta);
+ if(!adminAutenticado&&venta.cobroResponsableId&&gmcCobroResponsableAlCorte(venta,historica?fechaCorte:'')!==String(usuarioActual.id))return alert('Esta factura ya no está a cargo de su usuario para la fecha consultada.');
  const norm=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLocaleLowerCase('es');
  const coincideCliente=cliente&&(String(venta.terceroId||'')===String(cliente.id)||
   (!venta.terceroId&&[cliente.nombre,cliente.nombreCliente,cliente.razonSocial].some(n=>norm(n)&&norm(n)===norm(venta.tercero))&&
@@ -3019,8 +3022,8 @@ function gmcAbonarDesdeRutas(id,clienteId){
 function gmcVerVentaAdminAsignadaEnRutas(id){
  if(document.body.classList.contains('sesion-bloqueada')||!document.getElementById('rutas')?.classList.contains('active'))return;
  const v=(db.ventas||[]).find(x=>String(x.id)===String(id));
- if(!v||(v.ventaAdminAtribuida!==true&&v.ventaAdminDelegada!==true)||esDevuelta(v.id))return alert('Factura asignada no disponible.');
- if(!adminAutenticado&&(!usuarioActual||String(v.usuarioVentaId||'')!==String(usuarioActual.id)))return alert('Esta factura no está asignada a su usuario.');
+ if(!v||(!v.cobroResponsableId&&v.ventaAdminAtribuida!==true&&v.ventaAdminDelegada!==true)||esDevuelta(v.id))return alert('Factura asignada no disponible.');
+ if(!adminAutenticado&&(!usuarioActual||gmcCobroResponsableId(v)!==String(usuarioActual.id)))return alert('Esta factura no está asignada a su usuario.');
  verDoc('ventas',v.id);
 }
 // Cobro del crédito transferido por el administrador. La factura, no la ficha
@@ -3028,7 +3031,7 @@ function gmcVerVentaAdminAsignadaEnRutas(id){
 function gmcCobrarVentaDelegadaRutas(id){
  if(document.body.classList.contains('sesion-bloqueada')||!document.getElementById('rutas')?.classList.contains('active')||adminAutenticado||!usuarioActual)return alert('Abra Rutas con la sesión del vendedor.');
  const v=(db.ventas||[]).find(x=>String(x.id)===String(id));
- if(!v||(v.ventaAdminAtribuida!==true&&v.ventaAdminDelegada!==true)||!creditoPerteneceUsuario(v)||v.formaPago!=='credito'||esDevuelta(v.id)||saldoCredito(v)<=0)return alert('Este crédito ya no está asignado a su usuario o no tiene saldo pendiente.');
+ if(!v||(!v.cobroResponsableId&&v.ventaAdminAtribuida!==true&&v.ventaAdminDelegada!==true)||!creditoPerteneceUsuario(v)||v.formaPago!=='credito'||esDevuelta(v.id)||saldoCredito(v)<=0)return alert('Este crédito ya no está asignado a su usuario o no tiene saldo pendiente.');
  abrirAbonoCredito(v.id);
 }
 function lineaVentaHtml(){
@@ -3086,6 +3089,7 @@ function guardarDocumento(){
  save();cerrarModal()
 }
 function renderVentas(){
+ window.gmcActualizarReasignacionPendiente?.();
  const selUsuario=document.getElementById('vUsuario'),selRuta=document.getElementById('vRuta');
  metaOpcionesUsuarios(selUsuario,metaListaUsuarios(),true);
  metaOpcionesRutas(selRuta,true);
@@ -3093,7 +3097,7 @@ function renderVentas(){
  let d=vDesde.value,h=vHasta.value;
  let arr=db.ventas.filter(x=>between(x.fecha,d,h)&&metaCoincideFiltroVendedor(x,usuario)&&
    (!ruta||(ruta==='__sin_ruta__'?!rutaVentaAnalisis(x):rutaVentaAnalisis(x)===ruta)));
- tbVentas.innerHTML=arr.slice().reverse().map(x=>`<tr><td>${x.fecha}</td><td>${esc(x.numero)}</td><td>${esc(x.tercero)}</td><td>${esc(rutaVentaAnalisis(x)||'Sin ruta asignada')}</td><td>${esc(x.usuarioVenta||'No registrado')}${x.ventaAdminAtribuida===true?'<br><small class="muted">Registrada por administrador tras cierre · cobro a cargo del vendedor · stock central</small>':x.ventaAdminDelegada===true?'<br><small class="muted">Registrada por administrador · a cargo del vendedor · stock central</small>':''}</td><td>${money(x.total)}</td><td>${esDevuelta(x.id)?'<strong class="danger">ANULADA / DEVUELTA</strong><br>':''}${esc(detalleFormaCobro(x))}${creditoVencido(x)?'<br><strong class="danger">CARTERA VENCIDA</strong>':''}</td><td>${x.formaPago==='credito'?money(resumenAbonosVentaCredito(x).total):'—'}</td><td>${x.formaPago==='credito'?money(resumenAbonosVentaCredito(x).saldo):'—'}</td><td><div class="actions" style="flex-wrap:nowrap"><button class="btn btn-light" onclick="verDoc('ventas','${x.id}')" title="Ver" aria-label="Ver">👁️</button><button class="btn btn-light" onclick="imprimirVenta('${x.id}')" title="Imprimir" aria-label="Imprimir">🖨️</button><button class="btn btn-primary" onclick="editarVenta('${x.id}')" ${esDevuelta(x.id)?'disabled title="Venta anulada o devuelta"':'title="Editar"'} aria-label="Editar">✏️</button>${x.formaPago==='credito'&&saldoCredito(x)>0&&!esDevuelta(x.id)?`<button class="btn btn-success" onclick="abrirAbonoCredito('${x.id}')">Abonar</button>`:''}<button class="btn btn-danger" onclick="solicitarEliminacionVenta('${x.id}')" ${esDevuelta(x.id)?'disabled title="Ya anulada / devuelta"':'title="Anular"'} aria-label="Anular">🗑️</button></div></td></tr>`).join('')||`<tr><td colspan="10" class="empty">Sin ventas</td></tr>`
+ tbVentas.innerHTML=arr.slice().reverse().map(x=>`<tr><td>${x.fecha}</td><td>${esc(x.numero)}</td><td>${esc(x.tercero)}</td><td>${esc(rutaVentaAnalisis(x)||'Sin ruta asignada')}</td><td>${esc(x.usuarioVenta||'No registrado')}${x.ventaAdminAtribuida===true?'<br><small class="muted">Registrada por administrador tras cierre · '+(x.cobroResponsableId?'':'cobro a cargo del vendedor · ')+'stock central</small>':x.ventaAdminDelegada===true?'<br><small class="muted">Registrada por administrador · '+(x.cobroResponsableId?'':'a cargo del vendedor · ')+'stock central</small>':''}${x.cobroResponsableId?`<br><small class="muted">Responsable del cobro: ${esc(gmcCobroResponsableNombre(x))}</small>`:''}</td><td>${money(x.total)}</td><td>${esDevuelta(x.id)?'<strong class="danger">ANULADA / DEVUELTA</strong><br>':''}${esc(detalleFormaCobro(x))}${creditoVencido(x)?'<br><strong class="danger">CARTERA VENCIDA</strong>':''}</td><td>${x.formaPago==='credito'?money(resumenAbonosVentaCredito(x).total):'—'}</td><td>${x.formaPago==='credito'?money(resumenAbonosVentaCredito(x).saldo):'—'}</td><td><div class="actions" style="flex-wrap:nowrap"><button class="btn btn-light" onclick="verDoc('ventas','${x.id}')" title="Ver" aria-label="Ver">👁️</button><button class="btn btn-light" onclick="imprimirVenta('${x.id}')" title="Imprimir" aria-label="Imprimir">🖨️</button><button class="btn btn-primary" onclick="editarVenta('${x.id}')" ${esDevuelta(x.id)?'disabled title="Venta anulada o devuelta"':'title="Editar"'} aria-label="Editar">✏️</button>${x.formaPago==='credito'&&saldoCredito(x)>0&&!esDevuelta(x.id)?`<button class="btn btn-success" onclick="abrirAbonoCredito('${x.id}')">Abonar</button>`:''}${adminAutenticado&&x.etapaFirebase==='etapa5'&&x.terceroId&&x.formaPago==='credito'&&saldoCredito(x)>0&&!esDevuelta(x.id)&&window.gmcAbrirReasignarCobro?`<button type="button" class="btn btn-light" data-venta-id="${esc(x.id)}" onclick="gmcAbrirReasignarCobro(this.dataset.ventaId)">Reasignar responsable del cobro</button>`:''}<button class="btn btn-danger" onclick="solicitarEliminacionVenta('${x.id}')" ${esDevuelta(x.id)?'disabled title="Ya anulada / devuelta"':'title="Anular"'} aria-label="Anular">🗑️</button></div></td></tr>`).join('')||`<tr><td colspan="10" class="empty">Sin ventas</td></tr>`
 }
 // Eliminación de una venta desde el historial con nueva validación de la clave del administrador principal.
 function solicitarEliminacionVenta(id){
@@ -3953,11 +3957,29 @@ function actualizarCobroVentaRapida(){
     document.getElementById('cobroMixtoResumen').textContent=valido&&diferencia===0?'Importes correctos: '+money(efectivo)+' en efectivo y '+money(transferencia)+' por transferencia.':valido?'Diferencia pendiente: '+money(diferencia)+'. Los dos importes deben sumar '+money(total)+'.':'Ingrese los dos importes: deben ser mayores que cero y sumar '+money(total)+'.';
   }
 }
-// Acceso personal limitado a ventas a crédito propias, sin acceder al historial administrativo.
+// GMC: el responsable del cobro no modifica el autor de la venta.
+function gmcCobroResponsableId(v){return String(v?.cobroResponsableId||v?.usuarioVentaId||'');}
+function gmcCobroResponsableNombre(v){return v?.cobroResponsableNombre||v?.usuarioVenta||'Vendedor asignado';}
+function gmcCobroResponsableAlCorte(v,fecha){
+ if(!v?.cobroResponsableId||!fecha)return gmcCobroResponsableId(v);
+ let responsable=String(v.usuarioVentaId||'');
+ for(const h of (v.cobroHistorial||[]))if(h.fecha<=fecha)responsable=String(h.nuevoId);
+ return responsable;
+}
+function gmcVentaPropiaOriginal(v){
+ if(!v||!usuarioActual||document.body.classList.contains('sesion-bloqueada'))return false;
+ const u=cargarUsuarios().find(x=>x.id===usuarioActual.id&&x.activo);
+ if(!u)return false;
+ if(v.usuarioVentaId)return v.usuarioVentaId===u.id;
+ return !!v.usuarioVenta&&String(v.usuarioVenta).trim().toLocaleLowerCase('es')===String(u.usuario).trim().toLocaleLowerCase('es');
+}
+function gmcCobroAbonoPropio(v,p){return !v.cobroResponsableId||String(p?.usuarioId||v.usuarioVentaId||'')===String(usuarioActual?.id||'');}
+// Acceso personal limitado a créditos a cargo del usuario, sin acceder al historial administrativo.
 function creditoPerteneceUsuario(v){
   if(!v||!usuarioActual||document.body.classList.contains('sesion-bloqueada'))return false;
   const u=cargarUsuarios().find(x=>x.id===usuarioActual.id&&x.activo);
   if(!u)return false;
+  if(v.cobroResponsableId)return v.cobroResponsableId===u.id;
   if(v.usuarioVentaId)return v.usuarioVentaId===u.id;
   return !!v.usuarioVenta&&String(v.usuarioVenta).trim().toLocaleLowerCase('es')===String(u.usuario).trim().toLocaleLowerCase('es');
 }
@@ -4748,7 +4770,7 @@ function nombreReceptorAbonoCredito(v,p){
 function importeCierre(v){return Number(v)||0}
 function redondeoCierre(n){return Math.round((Number(n)||0)*100)/100}
 function resumenCierreUsuario(fecha,usuario,usuarioId='',incluirVentaAdminPostCierre=false){
- const ventas=db.ventas.filter(v=>v.fecha===fecha&&!esDevuelta(v.id)&&nombreUsuarioCierre(v)===usuario&&(incluirVentaAdminPostCierre||v.ventaAdminAtribuida!==true));
+ const ventas=db.ventas.filter(v=>v.fecha===fecha&&!esDevuelta(v.id)&&nombreUsuarioCierre(v)===usuario&&(!v.cobroResponsableId||!usuarioId||String(v.usuarioVentaId)===String(usuarioId))&&(incluirVentaAdminPostCierre||v.ventaAdminAtribuida!==true));
  const detalleGastosOperativos=gastosOperativosDelCierre(fecha,usuario,usuarioId).map(g=>({...g,usuario:usuarioGastoOperativo(g)}));
  const gastosOperativos=redondeoCierre(detalleGastosOperativos.reduce((a,g)=>a+Number(g.valor||0),0));
  const r={fecha,usuario,gastosOperativos,detalleGastosOperativos,ventasNetas:0,ventas:0,numVentas:ventas.length,efectivoVentas:0,transferencias:0,chequesVentas:0,chequesAbonos:0,chequesRecibidos:0,chequesDetalle:[],abonosPosterioresEfectivo:0,abonosPosterioresTransferencia:0,ventasCredito:0,abonosIniciales:0,abonosPosteriores:0,sinFormaCobro:0,saldoCreditoDia:0,detalleVentas:ventas};
@@ -4776,7 +4798,7 @@ function resumenCierreUsuario(fecha,usuario,usuarioId='',incluirVentaAdminPostCi
  for(const v of db.ventas){
    if(v.formaPago!=='credito'||esDevuelta(v.id))continue;
    if(Array.isArray(v.abonosPosteriores))for(const p of v.abonosPosteriores){
-     if(p.fecha!==fecha||nombreReceptorAbonoCredito(v,p)!==usuario)continue;
+     if(p.fecha!==fecha||(v.cobroResponsableId&&usuarioId?String(p.usuarioId||v.usuarioVentaId||'')!==String(usuarioId):nombreReceptorAbonoCredito(v,p)!==usuario))continue;
      // Conservar el cierre anterior del vendedor para ventas atribuidas después
      // de cerrar. Si cobra el administrador, el abono corresponde a su caja.
      if(!incluirVentaAdminPostCierre&&v.ventaAdminAtribuida===true&&
@@ -5258,7 +5280,7 @@ function renderMetasCumplimiento(){
 
 // CONSULTA PERSONAL DE HOY: solo lectura; usa ventas ya sincronizadas por Firebase.
 // No modifica las ventas, abonos, clientes, inventario ni cierres.
-function gmcMovPropia(v){return !!usuarioActual&&!adminAutenticado&&creditoPerteneceUsuario(v)}
+function gmcMovPropia(v){return !!usuarioActual&&!adminAutenticado&&gmcVentaPropiaOriginal(v)}
 function gmcMovCobradoHoy(v,fecha){
  if(esDevuelta(v.id))return 0;
  let total=0;
@@ -5349,7 +5371,7 @@ openModal('Preparando acceso Firebase','<p class="note">Conectando Firebase Auth
 // La facturación, inventario, abonos y cajas continúan aislados en localStorage de PRUEBAS.
 import {initializeApp, getApps, getApp} from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-app.js';
 import {getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged, EmailAuthProvider, reauthenticateWithCredential, updatePassword, sendPasswordResetEmail} from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-auth.js';
-import {getFirestore, doc, getDoc, getDocFromServer, getDocsFromServer, collection, query, where, orderBy, documentId, limit, startAfter, onSnapshot, setDoc, updateDoc, deleteDoc, runTransaction, serverTimestamp, writeBatch} from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-firestore.js';
+import {getFirestore, doc, getDoc, getDocFromServer, getDocsFromServer, collection, query, where, or, orderBy, documentId, limit, startAfter, onSnapshot, setDoc, updateDoc, deleteDoc, runTransaction, serverTimestamp, writeBatch} from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-firestore.js';
 import {getFunctions,httpsCallable} from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-functions.js';
 const configFirebaseGMC = {
   apiKey:'AIzaSyBtj-y2p3qAYWknIX6J5aK6DAzkD9bOc1s',
@@ -6414,17 +6436,17 @@ function gmcMostrarVentaPendiente(){
 function gmcSuscribirVentasFirebase(uidSesion){
  gmcVentasListas=false;db.ventas=[];
  gmcEstadoVentas('Conectando ventas con Firestore; no registre ventas hasta recibir confirmación del servidor.');
- const origen=firebaseRolGMC==='admin'?collection(firestoreGMC,'ventas'):query(collection(firestoreGMC,'ventas'),where('usuarioVentaId','==',uidSesion));
+ const origen=firebaseRolGMC==='admin'?collection(firestoreGMC,'ventas'):query(collection(firestoreGMC,'ventas'),or(where('usuarioVentaId','==',uidSesion),where('cobroLectores','array-contains',uidSesion)));
  gmcVentasUnsub=onSnapshot(origen,{includeMetadataChanges:true},snap=>{
   if(firebaseAuthGMC.currentUser?.uid!==uidSesion||gmcMasterSesion!==uidSesion)return;
   db.ventas=snap.docs.map(d=>({...d.data(),id:d.id}));
   gmcVentasListas=!snap.metadata.fromCache&&!snap.metadata.hasPendingWrites;
   gmcEstadoVentas(snap.metadata.fromCache?'Ventas en caché; esperando confirmación del servidor.':snap.metadata.hasPendingWrites?'Hay escrituras de ventas pendientes de confirmar en Firestore.':'Ventas, abonos y cartera conectados a Firestore · '+db.ventas.length+' registro(s). Cierres: Etapa 7; Caja Bancos aún local.');
   try{localStorage.setItem(KEY,JSON.stringify(db));}catch(e){console.warn('Respaldo de prueba',e);}
-  gmcMostrarVentaPendiente();gmcMostrarAbonoPendiente();gmcPintarCorreccionPendiente();renderAll();
+  gmcMostrarVentaPendiente();gmcMostrarAbonoPendiente();gmcPintarCorreccionPendiente();gmcPintarReasignacionPendiente();renderAll();
   gmcRenderVentaPostCierre(); // GMC_IMPL_CONTROLADA_SELECTOR_V1_VENTAS
  },err=>{if(gmcMasterSesion!==uidSesion)return;db.ventas=[];gmcVentasListas=false;gmcEstadoVentas('Error al consultar ventas: '+mensajeFirebaseGMC(err));console.warn('Ventas Firestore',err);renderAll();});
- gmcMostrarVentaPendiente();gmcMostrarAbonoPendiente();gmcPintarCorreccionPendiente();
+ gmcMostrarVentaPendiente();gmcMostrarAbonoPendiente();gmcPintarCorreccionPendiente();gmcPintarReasignacionPendiente();
 }
 function gmcExigirVentaCentral(){
  if(!firebaseAuthGMC.currentUser||document.body.classList.contains('sesion-bloqueada'))throw Error('Primero inicie sesión con Firebase.');
@@ -6618,6 +6640,86 @@ window.gmcGuardarDocumentoVentaFirebase=async()=>{
 };
 // Corrección administrativa de ventas ya registradas (Cloud Function autenticada).
 // Solo la función del servidor cambia ventas, asignaciones, productos y auditoría.
+// GMC — Reasignar responsable del cobro. Sólo administra la factura seleccionada.
+const gmcReasignacionCallable=httpsCallable(gmcFuncionesVentasAdmin,'gmcReasignarResponsableCobro',{timeout:65000});
+let gmcReasignacionEnCurso=false;
+const gmcReasignacionClave=()=> 'gmc_reasignacion_cobro_v1_'+(firebaseAuthGMC.currentUser?.uid||'sin_sesion');
+function gmcReasignacionAdmin(){return !!adminAutenticado&&firebaseRolGMC==='admin'&&!!firebaseAuthGMC.currentUser&&!document.body.classList.contains('sesion-bloqueada');}
+function gmcReasignacionPendiente(){try{return JSON.parse(localStorage.getItem(gmcReasignacionClave())||'null');}catch{return null;}}
+function gmcPintarReasignacionPendiente(){
+ const e=document.getElementById('gmcReasignacionPendiente');if(!e)return;
+ const p=gmcReasignacionAdmin()?gmcReasignacionPendiente():null;
+ e.style.display=p?'':'none';e.innerHTML=p?`<strong>Reasignación pendiente de comprobar · factura ${esc(p.numero)}</strong> <button type="button" class="btn btn-warning" onclick="gmcReintentarReasignarCobro()">Comprobar la misma operación</button>`:'';
+}
+window.gmcActualizarReasignacionPendiente=gmcPintarReasignacionPendiente;
+function gmcReasignacionExigir(){
+ if(!gmcReasignacionAdmin()||!document.getElementById('historialVentas')?.classList.contains('active'))throw Error('Abra Historial de ventas como administrador.');
+ if(!navigator.onLine||!gmcVentasListas||!gmcMasterListos.clientes)throw Error('Espere la confirmación de Ventas y Clientes en Firestore.');
+ if(gmcReasignacionEnCurso)throw Error('La reasignación está en proceso.');
+}
+window.gmcAbrirReasignarCobro=id=>{
+ try{
+  gmcReasignacionExigir();
+  if(gmcReasignacionPendiente())return window.gmcReintentarReasignarCobro();
+  const v=db.ventas.find(x=>String(x.id)===String(id));
+  if(!v||v.etapaFirebase!=='etapa5'||v.formaPago!=='credito'||!v.terceroId||esDevuelta(v.id)||!(saldoCredito(v)>0)||!gmcCobroResponsableId(v))throw Error('Factura a crédito pendiente no disponible.');
+  const cliente=db.clientes.find(c=>String(c.id)===String(v.terceroId));
+  if(!gmcClienteVigente(cliente))throw Error('La ficha del cliente no está disponible.');
+  const anterior=gmcCobroResponsableId(v);
+  const usuarios=cargarUsuarios().filter(u=>u.activo&&u.modulos?.includes('ventas')&&String(u.id)!==anterior).sort((a,b)=>a.usuario.localeCompare(b.usuario,'es'));
+  if(!usuarios.length)throw Error('No hay otro vendedor activo con permiso de ventas.');
+  openModal('Reasignar responsable del cobro',`<form id="gmcReasignacionForm"><p class="note">Solo cambia quién puede cobrar esta factura. No cambia su venta original, cliente, importe, saldo, abonos, inventario ni cierres registrados.</p><p><b>Factura:</b> ${esc(v.numero)} · <b>Cliente:</b> ${esc(v.tercero)} · <b>Saldo:</b> ${money(v.saldo)}</p><p><b>Vendedor de la ficha:</b> ${esc(cliente.vendedorNombre||cargarUsuarios().find(u=>u.id===cliente.vendedorId)?.usuario||'Sin asignar')}<br><b>Responsable actual:</b> ${esc(gmcCobroResponsableNombre(v))}</p><label for="gmcNuevoResponsableCobro">Nuevo responsable del cobro</label><select id="gmcNuevoResponsableCobro" required><option value="">Seleccione un vendedor</option>${usuarios.map(u=>`<option value="${esc(u.id)}">${esc(u.usuario)}</option>`).join('')}</select><label style="margin-top:10px" for="gmcMotivoReasignacion">Motivo de la reasignación</label><textarea id="gmcMotivoReasignacion" maxlength="250" required></textarea><label for="gmcClaveReasignacion">Contraseña actual del administrador Firebase</label><input id="gmcClaveReasignacion" type="password" autocomplete="current-password" required><p class="note" id="gmcReasignacionEstado" aria-live="polite"></p><div class="actions"><button type="submit" class="btn btn-primary">Confirmar reasignación</button><button type="button" class="btn btn-light" onclick="cerrarModal()">Cancelar</button></div></form>`);
+  const form=document.getElementById('gmcReasignacionForm');
+  const sesion=firebaseAuthGMC.currentUser.uid;
+  form.addEventListener('submit',async ev=>{
+   ev.preventDefault();if(gmcReasignacionEnCurso||!form.isConnected)return;
+   const nuevoId=document.getElementById('gmcNuevoResponsableCobro').value;
+   const motivo=document.getElementById('gmcMotivoReasignacion').value.trim();
+   const input=document.getElementById('gmcClaveReasignacion'),clave=input.value;input.value='';
+   const elegido=usuarios.find(u=>String(u.id)===nuevoId);
+   if(!elegido||!motivo||motivo.length>250||!clave)return alert('Seleccione vendedor, motivo y contraseña.');
+   if(!confirm('¿Reasignar el cobro de la factura '+v.numero+' ('+money(v.saldo)+') a '+elegido.usuario+'?'))return;
+   const p={adminUid:sesion,numero:v.numero,datos:{ventaId:v.id,operacionId:gmcIdVentaSeguro(),anteriorId:anterior,nuevoId,revision:v.revision??0,saldo:v.saldo,motivo}};
+   await gmcEnviarReasignacion(p,clave,form,false);
+  });
+ }catch(e){alert(e.message||mensajeFirebaseGMC(e));}
+};
+window.gmcReintentarReasignarCobro=()=>{
+ try{
+  gmcReasignacionExigir();const p=gmcReasignacionPendiente();if(!p||p.adminUid!==firebaseAuthGMC.currentUser.uid)throw Error('No hay reasignación pendiente de esta cuenta.');
+  openModal('Comprobar reasignación pendiente',`<form id="gmcReasignacionForm"><p class="note">Factura ${esc(p.numero)}. Se comprobará el mismo identificador; no se repetirá una reasignación confirmada.</p><label for="gmcClaveReasignacion">Contraseña actual del administrador Firebase</label><input type="password" id="gmcClaveReasignacion" autocomplete="current-password" required><p id="gmcReasignacionEstado" class="note" aria-live="polite"></p><div class="actions"><button type="submit" class="btn btn-primary">Comprobar</button><button type="button" class="btn btn-light" onclick="cerrarModal()">Cancelar</button></div></form>`);
+  const form=document.getElementById('gmcReasignacionForm');form.addEventListener('submit',async ev=>{ev.preventDefault();const input=document.getElementById('gmcClaveReasignacion'),clave=input.value;input.value='';if(clave)await gmcEnviarReasignacion(p,clave,form,true);});
+ }catch(e){alert(e.message||mensajeFirebaseGMC(e));}
+};
+async function gmcEnviarReasignacion(p,clave,form,reintento){
+ try{gmcReasignacionExigir();}catch(e){return alert(e.message);}
+ if(p.adminUid!==firebaseAuthGMC.currentUser?.uid||(!reintento&&gmcReasignacionPendiente()))return alert('Revise la operación pendiente antes de continuar.');
+ gmcReasignacionEnCurso=true;
+ const boton=form.querySelector('button[type="submit"]'),estado=form.querySelector('#gmcReasignacionEstado');boton.disabled=true;estado.textContent='Verificando autorización…';
+ const sigue=()=>gmcReasignacionAdmin()&&firebaseAuthGMC.currentUser?.uid===p.adminUid;
+ const dialogo=()=>sigue()&&form.isConnected&&document.getElementById('modal').classList.contains('show')&&document.getElementById('historialVentas').classList.contains('active');
+ try{
+  await gmcCorrecReautenticar(clave);clave='';
+  if(!dialogo())return;
+  await firebaseAuthGMC.currentUser.getIdToken(true);
+  if(!dialogo())return;
+  localStorage.setItem(gmcReasignacionClave(),JSON.stringify(p));gmcPintarReasignacionPendiente();
+  estado.textContent='Comprobando la reasignación en Firestore…';
+  const r=(await gmcReasignacionCallable(p.datos)).data;
+  if(r?.confirmada!==true)throw Error('El servidor no confirmó el resultado.');
+  if(!sigue())return;
+  localStorage.removeItem(gmcReasignacionClave());gmcPintarReasignacionPendiente();
+  if(dialogo())cerrarModal();
+  alert(r.repetida?'La reasignación anterior ya estaba confirmada.':'Responsable del cobro de la factura '+p.numero+' reasignado a '+r.nuevoNombre+'. No se modificó el saldo.');
+ }catch(e){
+  if(!sigue())return;
+  // Solo un rechazo definitivo del servidor permite limpiar el intento. Un error de red mantiene el ID.
+  if(['functions/failed-precondition','functions/invalid-argument','functions/not-found','functions/already-exists'].includes(e?.code))localStorage.removeItem(gmcReasignacionClave());
+  gmcPintarReasignacionPendiente();
+  if(dialogo())estado.textContent=(e.message||mensajeFirebaseGMC(e))+(gmcReasignacionPendiente()?' · Compruebe la misma operación. No repita el cambio con otro identificador.':'');
+ }finally{clave='';gmcReasignacionEnCurso=false;if(form.isConnected)boton.disabled=false;}
+}
+
 const gmcEditarVentaCallable=httpsCallable(gmcFuncionesVentasAdmin,'gmcCorregirVentaAdmin',{timeout:100000});
 // Anulación con reversión de registro bancario interno: aislada de la edición de ventas.
 const gmcAnularVentaBancoInternoCallable=httpsCallable(gmcFuncionesVentasAdmin,'gmcAnularVentaBancoInternoAdmin',{timeout:100000});
@@ -6779,13 +6881,13 @@ async function gmcProcesarAbonoPendiente(pendiente){
    if(!documento.exists())throw Error('La factura ya no existe en Firestore.');
    const v=documento.data();
    if(v.etapaFirebase!=='etapa5'||v.formaPago!=='credito')throw Error('Este documento no corresponde a una venta a crédito centralizada.');
-   if(firebaseRolGMC!=='admin'&&v.usuarioVentaId!==usuario.uid)throw Error('Solo puede abonar las ventas de su usuario.');
    const existentes=Array.isArray(v.abonosPosteriores)?v.abonosPosteriores:[];
    const previo=existentes.find(a=>a?.id===pendiente.abono.id);
    if(previo){
     if(previo.usuarioId!==usuario.uid||gmcCentavosAbono(previo.valor)!==gmcCentavosAbono(pendiente.abono.valor))throw Error('El identificador del abono ya fue utilizado con datos diferentes.');
     return {existente:true,numero:v.numero||pendiente.numero,saldo:Number(v.saldo||0)};
    }
+   if(firebaseRolGMC!=='admin'&&gmcCobroResponsableId(v)!==usuario.uid)throw Error('La factura ya no está a cargo de su usuario. No se registró otro abono.');
    if(cierreHoy.exists()||cierreGeneral.exists())throw Error('La caja del día ya fue cerrada. No se registró otro abono.');
    const saldoCent=gmcCentavosAbono(v.saldo),pagadoCent=gmcCentavosAbono(v.abono||0),monto=gmcCentavosAbono(pendiente.abono.valor);
    if(!Number.isSafeInteger(saldoCent)||!Number.isSafeInteger(pagadoCent)||!Number.isSafeInteger(monto)||monto<=0||monto>saldoCent)
