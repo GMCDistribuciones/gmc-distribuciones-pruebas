@@ -279,6 +279,13 @@
   .gmc-hoy-modal-fila{display:flex;justify-content:space-between;align-items:center;gap:14px;border-bottom:1px solid #edf0f5;padding:8px 0}
   .gmc-hoy-modal-fila:last-child{border-bottom:0}
   @media(max-width:620px){.gmc-hoy-tabla{font-size:12px}.gmc-hoy-tabla td{padding:8px 7px}}
+  /* Historial de ventas: presentación compacta, aislada de los demás módulos. */
+  #historialVentas .gmc-hv-acciones{display:grid;grid-template-columns:repeat(3,34px);gap:4px;justify-content:start;align-items:center;width:max-content}
+  #historialVentas .gmc-hv-acciones .btn{display:flex;align-items:center;justify-content:center;width:34px;height:34px;min-width:0;padding:0;font-size:15px;line-height:1;border-radius:6px;white-space:nowrap}
+  #historialVentas .gmc-hv-acciones .btn:disabled,#historialVentas .gmc-hv-pag .btn:disabled{opacity:.45;cursor:default}
+  #historialVentas .gmc-hv-pag{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:12px}
+  #historialVentas .gmc-hv-pag .btn{padding:7px 10px;font-size:12px}
+  @media(max-width:620px){#historialVentas .gmc-hv-acciones{grid-template-columns:repeat(3,36px)}#historialVentas .gmc-hv-acciones .btn{width:36px;height:36px}}
   @media print{.sidebar,.topbar .actions,.no-print{display:none!important}.app{display:block}main{padding:0}.section{display:none!important}.section.active{display:block!important}.card{box-shadow:none;border:1px solid #ddd}}
 </style>
 </head>
@@ -453,13 +460,15 @@
         <div class="toolbar">
           <div><label>Desde</label><input type="date" id="vDesde"></div>
           <div><label>Hasta</label><input type="date" id="vHasta"></div>
-          <div><label>Usuario / vendedor</label><select id="vUsuario" onchange="renderVentas()"></select></div>
-          <div><label>Ruta</label><select id="vRuta" onchange="renderVentas()"></select></div>
-          <button class="btn btn-primary" onclick="renderVentas()">Filtrar</button>
+          <div><label>Usuario / vendedor</label><select id="vUsuario" onchange="gmcFiltrarHistorialVentas25()"></select></div>
+          <div><label>Ruta</label><select id="vRuta" onchange="gmcFiltrarHistorialVentas25()"></select></div>
+          <div style="flex:1 1 230px"><label for="gmcHVBuscar25">Buscar cliente</label><input type="search" id="gmcHVBuscar25" autocomplete="off" placeholder="Nombre, razón social o identificación" oninput="gmcFiltrarHistorialVentas25()"></div>
+          <button class="btn btn-primary" onclick="gmcFiltrarHistorialVentas25()">Filtrar</button>
         </div>
         <p id="gmcVentaCorreccionPendiente" class="note" style="display:none;margin:10px 0" aria-live="polite"></p>
         <p id="gmcReasignacionPendiente" class="note" style="display:none;margin:10px 0" aria-live="polite"></p>
-        <div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Documento</th><th>Cliente</th><th>Ruta</th><th>Usuario</th><th>Total</th><th>Cobro</th><th>Abonado</th><th>Saldo</th><th></th></tr></thead><tbody id="tbVentas"></tbody></table></div>
+        <div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Documento</th><th>Cliente</th><th>Ruta</th><th>Usuario</th><th>Total</th><th>Cobro</th><th>Abonado</th><th>Saldo</th><th>Acciones</th></tr></thead><tbody id="tbVentas"></tbody></table></div>
+        <div id="gmcHVPaginacion25" class="gmc-hv-pag no-print" aria-live="polite"></div>
       </div>
     </section>
 
@@ -3088,6 +3097,17 @@ function guardarDocumento(){
  else{db.compras.push(d);tempLineas.forEach(l=>{let p=db.productos.find(x=>x.id===l.productoId);if(p){p.stock=(Number(p.stock)||0)+(Number(l.cantidad)||0);p.costo=l.precio}})}
  save();cerrarModal()
 }
+// Historial de ventas: búsqueda y paginación exclusivamente sobre los datos ya disponibles.
+let gmcHVPagina25=1,gmcHVFiltroAnterior25=null;
+function gmcFiltrarHistorialVentas25(){gmcHVPagina25=1;renderVentas();}
+function gmcCambiarPaginaHistorialVentas25(delta){gmcHVPagina25+=delta;renderVentas();}
+function gmcHVClienteCoincide25(venta,busqueda){
+ if(!busqueda.trim())return true;
+ // El nombre de la factura se conserva; razón social e identificación de la ficha vinculada.
+ if(gmcCoincideCliente25({nombre:venta.tercero},busqueda))return true;
+ const cliente=clienteDeVentaAnalisis(venta);
+ return !!cliente&&gmcCoincideCliente25(cliente,busqueda);
+}
 function renderVentas(){
  window.gmcActualizarReasignacionPendiente?.();
  const selUsuario=document.getElementById('vUsuario'),selRuta=document.getElementById('vRuta');
@@ -3095,9 +3115,16 @@ function renderVentas(){
  metaOpcionesRutas(selRuta,true);
  const usuario=selUsuario.value,ruta=selRuta.value;
  let d=vDesde.value,h=vHasta.value;
+ const busqueda=document.getElementById('gmcHVBuscar25')?.value||'';
+ const filtro=JSON.stringify([d,h,usuario,ruta,busqueda]);
+ if(filtro!==gmcHVFiltroAnterior25){gmcHVPagina25=1;gmcHVFiltroAnterior25=filtro;}
  let arr=db.ventas.filter(x=>between(x.fecha,d,h)&&metaCoincideFiltroVendedor(x,usuario)&&
-   (!ruta||(ruta==='__sin_ruta__'?!rutaVentaAnalisis(x):rutaVentaAnalisis(x)===ruta)));
- tbVentas.innerHTML=arr.slice().reverse().map(x=>`<tr><td>${x.fecha}</td><td>${esc(x.numero)}</td><td>${esc(x.tercero)}</td><td>${esc(rutaVentaAnalisis(x)||'Sin ruta asignada')}</td><td>${esc(x.usuarioVenta||'No registrado')}${x.ventaAdminAtribuida===true?'<br><small class="muted">Registrada por administrador tras cierre · '+(x.cobroResponsableId?'':'cobro a cargo del vendedor · ')+'stock central</small>':x.ventaAdminDelegada===true?'<br><small class="muted">Registrada por administrador · '+(x.cobroResponsableId?'':'a cargo del vendedor · ')+'stock central</small>':''}${x.cobroResponsableId?`<br><small class="muted">Responsable del cobro: ${esc(gmcCobroResponsableNombre(x))}</small>`:''}</td><td>${money(x.total)}</td><td>${esDevuelta(x.id)?'<strong class="danger">ANULADA / DEVUELTA</strong><br>':''}${esc(detalleFormaCobro(x))}${creditoVencido(x)?'<br><strong class="danger">CARTERA VENCIDA</strong>':''}</td><td>${x.formaPago==='credito'?money(resumenAbonosVentaCredito(x).total):'—'}</td><td>${x.formaPago==='credito'?money(resumenAbonosVentaCredito(x).saldo):'—'}</td><td><div class="actions" style="flex-wrap:nowrap"><button class="btn btn-light" onclick="verDoc('ventas','${x.id}')" title="Ver" aria-label="Ver">👁️</button><button class="btn btn-light" onclick="imprimirVenta('${x.id}')" title="Imprimir" aria-label="Imprimir">🖨️</button><button class="btn btn-primary" onclick="editarVenta('${x.id}')" ${esDevuelta(x.id)?'disabled title="Venta anulada o devuelta"':'title="Editar"'} aria-label="Editar">✏️</button>${x.formaPago==='credito'&&saldoCredito(x)>0&&!esDevuelta(x.id)?`<button class="btn btn-success" onclick="abrirAbonoCredito('${x.id}')">Abonar</button>`:''}${adminAutenticado&&x.etapaFirebase==='etapa5'&&x.terceroId&&x.formaPago==='credito'&&saldoCredito(x)>0&&!esDevuelta(x.id)&&window.gmcAbrirReasignarCobro?`<button type="button" class="btn btn-light" data-venta-id="${esc(x.id)}" onclick="gmcAbrirReasignarCobro(this.dataset.ventaId)">Reasignar responsable del cobro</button>`:''}<button class="btn btn-danger" onclick="solicitarEliminacionVenta('${x.id}')" ${esDevuelta(x.id)?'disabled title="Ya anulada / devuelta"':'title="Anular"'} aria-label="Anular">🗑️</button></div></td></tr>`).join('')||`<tr><td colspan="10" class="empty">Sin ventas</td></tr>`
+   (!ruta||(ruta==='__sin_ruta__'?!rutaVentaAnalisis(x):rutaVentaAnalisis(x)===ruta))&&gmcHVClienteCoincide25(x,busqueda));
+ const pagina=gmcPagina25(arr.slice().reverse(),gmcHVPagina25);
+ gmcHVPagina25=pagina.pagina;
+ const pag=document.getElementById('gmcHVPaginacion25');
+ if(pag)pag.innerHTML=`<span class="muted" style="font-size:12px">Ventas ${pagina.total?pagina.inicio+1:0}–${pagina.inicio+pagina.items.length} de ${pagina.total} · Página ${pagina.pagina} de ${pagina.totalPaginas}</span><div class="actions" style="gap:6px"><button type="button" class="btn btn-light" ${pagina.pagina<=1?'disabled':''} onclick="gmcCambiarPaginaHistorialVentas25(-1)">← Anterior</button><button type="button" class="btn btn-light" ${pagina.pagina>=pagina.totalPaginas?'disabled':''} onclick="gmcCambiarPaginaHistorialVentas25(1)">Siguiente →</button></div>`;
+ tbVentas.innerHTML=pagina.items.map(x=>`<tr><td>${x.fecha}</td><td>${esc(x.numero)}</td><td>${esc(x.tercero)}</td><td>${esc(rutaVentaAnalisis(x)||'Sin ruta asignada')}</td><td>${esc(x.usuarioVenta||'No registrado')}${x.ventaAdminAtribuida===true?'<br><small class="muted">Registrada por administrador tras cierre · '+(x.cobroResponsableId?'':'cobro a cargo del vendedor · ')+'stock central</small>':x.ventaAdminDelegada===true?'<br><small class="muted">Registrada por administrador · '+(x.cobroResponsableId?'':'a cargo del vendedor · ')+'stock central</small>':''}${x.cobroResponsableId?`<br><small class="muted">Responsable del cobro: ${esc(gmcCobroResponsableNombre(x))}</small>`:''}</td><td>${money(x.total)}</td><td>${esDevuelta(x.id)?'<strong class="danger">ANULADA / DEVUELTA</strong><br>':''}${esc(detalleFormaCobro(x))}${creditoVencido(x)?'<br><strong class="danger">CARTERA VENCIDA</strong>':''}</td><td>${x.formaPago==='credito'?money(resumenAbonosVentaCredito(x).total):'—'}</td><td>${x.formaPago==='credito'?money(resumenAbonosVentaCredito(x).saldo):'—'}</td><td><div class="gmc-hv-acciones"><button class="btn btn-light" onclick="verDoc('ventas','${x.id}')" title="Ver" aria-label="Ver">👁️</button><button class="btn btn-light" onclick="imprimirVenta('${x.id}')" title="Imprimir" aria-label="Imprimir">🖨️</button><button class="btn btn-primary" onclick="editarVenta('${x.id}')" ${esDevuelta(x.id)?'disabled title="Venta anulada o devuelta"':'title="Editar"'} aria-label="Editar">✏️</button>${x.formaPago==='credito'&&saldoCredito(x)>0&&!esDevuelta(x.id)?`<button class="btn btn-success" onclick="abrirAbonoCredito('${x.id}')" title="Abonar" aria-label="Abonar">$</button>`:''}${adminAutenticado&&x.etapaFirebase==='etapa5'&&x.terceroId&&x.formaPago==='credito'&&saldoCredito(x)>0&&!esDevuelta(x.id)&&window.gmcAbrirReasignarCobro?`<button type="button" class="btn btn-light" data-venta-id="${esc(x.id)}" onclick="gmcAbrirReasignarCobro(this.dataset.ventaId)" title="Reasignar responsable del cobro" aria-label="Reasignar responsable del cobro">⇄</button>`:''}<button class="btn btn-danger" onclick="solicitarEliminacionVenta('${x.id}')" ${esDevuelta(x.id)?'disabled title="Ya anulada / devuelta"':'title="Anular"'} aria-label="Anular">🗑️</button></div></td></tr>`).join('')||`<tr><td colspan="10" class="empty">Sin ventas</td></tr>`
 }
 // Eliminación de una venta desde el historial con nueva validación de la clave del administrador principal.
 function solicitarEliminacionVenta(id){
