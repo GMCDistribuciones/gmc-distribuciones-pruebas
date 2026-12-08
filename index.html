@@ -3198,7 +3198,7 @@ function editarVenta(id){
  const clientes='<option value="">Consumidor final / personalizado</option>'+db.clientes.map(c=>`<option value="${esc(c.id)}" ${c.id===v.terceroId?'selected':''}>${esc(c.nombre)}</option>`).join('');
  const opciones='<option value="">Seleccionar producto...</option>'+db.productos.map(p=>`<option value="${esc(p.id)}">${esc(p.nombre)}</option>`).join('');
  const central=v.etapaFirebase==='etapa5';
- openModal('Editar venta '+(v.numero||'S/N'),`<p class="note">${central?'Corrección centralizada del administrador. Fecha y número se conservan. No se corrigen jornadas cerradas ni se modifican cobros ya confirmados.':'Se corregirá la venta original y el inventario por diferencia de cantidades. No se genera otra venta.'}</p><div class="row"><div class="c3"><label>Fecha</label><input id="edvFecha" type="date" value="${esc(v.fecha)}" ${central?'readonly':''}></div><div class="c3"><label>Documento</label><input id="edvNumero" value="${esc(v.numero||'')}" ${central?'readonly':''}></div><div class="c6"><label>Seleccionar cliente</label><select id="edvCliente" onchange="const p=db.clientes.find(x=>x.id===this.value);edvNombre.value=p?.nombre||'Consumidor final'">${clientes}</select></div><div class="c6"><label>Nombre del cliente</label><input id="edvNombre" value="${esc(v.tercero||'Consumidor final')}"></div><div class="c6"><label>Comentario</label><input id="edvComentario" value="${esc(v.comentario||'')}"></div></div><h3 style="margin-top:18px">Productos de la venta</h3><div id="edvLineas"></div><div class="row" style="margin-top:14px"><div class="c6"><label>Añadir producto</label><select id="edvNuevoProducto" onchange="const p=db.productos.find(x=>x.id===this.value);edvNuevoPrecio.value=p?Number(p.precio||0):''">${opciones}</select></div><div class="c2"><label>Cantidad</label><input id="edvNuevaCantidad" type="number" min="1" step="1" inputmode="numeric" value="1" onkeydown="gmcBloquearDecimalCantidadVenta(event)" oninput="gmcValidarEntradaUnidadesVenta(this)"></div><div class="c2"><label>Precio</label><input id="edvNuevoPrecio" type="number" min="0" step="0.01"></div><div class="c2"><label>Descuento</label><input id="edvNuevoDesc" type="number" min="0" step="0.01" value="0"></div></div><button class="btn btn-light" style="margin-top:10px" onclick="agregarProductoEdicion()">+ Agregar producto</button>${central?`<div class="row" style="margin-top:14px"><div class="c12"><label>Motivo obligatorio de la corrección</label><input id="gmcVtaMotivo" maxlength="250" placeholder="Explique la razón de corregir esta factura"></div><div class="c12"><label>Contraseña de Firebase del administrador</label><input id="gmcVtaClave" type="password" autocomplete="current-password"></div></div>`:''}<div class="actions" style="justify-content:flex-end;margin-top:16px"><button class="btn btn-light" onclick="cerrarModal()">Cancelar</button><button class="btn btn-success" onclick="guardarEdicionVenta('${esc(id)}')">Guardar cambios</button></div>`);
+ openModal('Editar venta '+(v.numero||'S/N'),`<p class="note">${central?'Corrección centralizada del administrador. Fecha y número se conservan. No se corrigen jornadas cerradas ni se modifican cobros ya confirmados.':'Se corregirá la venta original y el inventario por diferencia de cantidades. No se genera otra venta.'}</p>${central?`<div class="actions" style="margin:10px 0"><button type="button" class="btn btn-light" onclick="gmcAbrirCorreccionFormaPago(this.dataset.ventaId)" data-venta-id="${esc(id)}">Corregir forma de pago</button></div>`:''}<div class="row"><div class="c3"><label>Fecha</label><input id="edvFecha" type="date" value="${esc(v.fecha)}" ${central?'readonly':''}></div><div class="c3"><label>Documento</label><input id="edvNumero" value="${esc(v.numero||'')}" ${central?'readonly':''}></div><div class="c6"><label>Seleccionar cliente</label><select id="edvCliente" onchange="const p=db.clientes.find(x=>x.id===this.value);edvNombre.value=p?.nombre||'Consumidor final'">${clientes}</select></div><div class="c6"><label>Nombre del cliente</label><input id="edvNombre" value="${esc(v.tercero||'Consumidor final')}"></div><div class="c6"><label>Comentario</label><input id="edvComentario" value="${esc(v.comentario||'')}"></div></div><h3 style="margin-top:18px">Productos de la venta</h3><div id="edvLineas"></div><div class="row" style="margin-top:14px"><div class="c6"><label>Añadir producto</label><select id="edvNuevoProducto" onchange="const p=db.productos.find(x=>x.id===this.value);edvNuevoPrecio.value=p?Number(p.precio||0):''">${opciones}</select></div><div class="c2"><label>Cantidad</label><input id="edvNuevaCantidad" type="number" min="1" step="1" inputmode="numeric" value="1" onkeydown="gmcBloquearDecimalCantidadVenta(event)" oninput="gmcValidarEntradaUnidadesVenta(this)"></div><div class="c2"><label>Precio</label><input id="edvNuevoPrecio" type="number" min="0" step="0.01"></div><div class="c2"><label>Descuento</label><input id="edvNuevoDesc" type="number" min="0" step="0.01" value="0"></div></div><button class="btn btn-light" style="margin-top:10px" onclick="agregarProductoEdicion()">+ Agregar producto</button>${central?`<div class="row" style="margin-top:14px"><div class="c12"><label>Motivo obligatorio de la corrección</label><input id="gmcVtaMotivo" maxlength="250" placeholder="Explique la razón de corregir esta factura"></div><div class="c12"><label>Contraseña de Firebase del administrador</label><input id="gmcVtaClave" type="password" autocomplete="current-password"></div></div>`:''}<div class="actions" style="justify-content:flex-end;margin-top:16px"><button class="btn btn-light" onclick="cerrarModal()">Cancelar</button><button class="btn btn-success" onclick="guardarEdicionVenta('${esc(id)}')">Guardar cambios</button></div>`);
  if(!clienteRegistrado)document.getElementById('edvCliente').value='';
  renderLineasEdicion();
 }
@@ -6748,6 +6748,46 @@ async function gmcEnviarReasignacion(p,clave,form,reintento){
 }
 
 const gmcEditarVentaCallable=httpsCallable(gmcFuncionesVentasAdmin,'gmcCorregirVentaAdmin',{timeout:100000});
+// GMC corrección de forma de pago: operación independiente, sin reautenticación.
+const gmcFormaPagoCallable=httpsCallable(gmcFuncionesVentasAdmin,'gmcCorregirFormaPagoAdmin',{timeout:100000});
+let gmcFormaPagoVista=null;
+window.gmcAbrirCorreccionFormaPago=id=>{
+ try{
+  gmcCorreccionExigir();
+  if(!document.getElementById('historialVentas')?.classList.contains('active'))throw Error('Abra Historial de ventas.');
+  const v=db.ventas.find(x=>x.id===id);
+  if(!v||v.etapaFirebase!=='etapa5'||esDevuelta(id))throw Error('Factura no disponible.');
+  gmcFormaPagoVista={uid:firebaseAuthGMC.currentUser.uid,id:v.id,revision:Number(v.revision||0),formaAnterior:v.formaPago,total:v.total,abonoAnterior:v.abono,saldoAnterior:v.saldo};
+  const formas=['efectivo','transferencia','mixto','credito','cheque'];
+  if(!formas.includes(v.formaPago))throw Error('Forma original incompatible.');
+  openModal('Corregir forma de pago · '+(v.numero||'S/N'),`<p><b>Factura:</b> ${esc(v.numero)} · <b>Cliente:</b> ${esc(v.tercero)}<br><b>Total:</b> ${money(v.total)}<br><b>Forma original:</b> ${esc(detalleFormaCobro(v))}</p><p class="note">Corrección exclusiva de la forma de pago. No cambia productos, total, inventario, fecha ni vendedor. Los cierres y cobros vinculados están protegidos. Versión en desarrollo, no habilitada en producción.</p><div class="row"><div class="c12"><label>Nueva forma de pago</label><select id="gmcFPForma" onchange="gmcFPActualizar()">${formas.map(f=>`<option value="${f}" ${f===v.formaPago?'selected':''}>${esc(nombreFormaCobro(f))}</option>`).join('')}</select></div><div class="c6" data-gmcfp="mixto"><label>Efectivo ($)</label><input id="gmcFPEfectivo" type="number" min="0.01" step="0.01" value="${esc(v.pagoEfectivo??'')}" oninput="gmcFPActualizar()"></div><div class="c6" data-gmcfp="mixto"><label>Transferencia ($)</label><input id="gmcFPTransferencia" type="number" min="0.01" step="0.01" value="${esc(v.pagoTransferencia??'')}" oninput="gmcFPActualizar()"></div><div class="c6" data-gmcfp="credito"><label>Abono inicial en efectivo ($)</label><input id="gmcFPAbono" type="number" min="0" step="0.01" value="${esc(v.abonoInicial??0)}" oninput="gmcFPActualizar()"></div><div class="c6" data-gmcfp="cheque"><label>Banco emisor</label><input id="gmcFPBanco" maxlength="180" value="${esc(v.bancoCheque||'')}"></div><div class="c6" data-gmcfp="cheque"><label>Número de cheque</label><input id="gmcFPNumero" maxlength="180" value="${esc(v.numeroCheque||'')}"></div><div class="c6" data-gmcfp="cheque"><label>Titular</label><input id="gmcFPTitular" maxlength="180" value="${esc(v.titularCheque||'')}"></div><div class="c6" data-gmcfp="cheque"><label>Fecha prevista de cobro</label><input type="date" id="gmcFPFecha" min="${esc(v.fecha)}" value="${esc(v.fechaCobroCheque||'')}"></div><div class="c12"><p id="gmcFPResumen" class="note" aria-live="polite"></p><label>Motivo obligatorio</label><textarea id="gmcFPMotivo" maxlength="250" placeholder="Motivo de la corrección"></textarea></div></div><div class="actions" style="justify-content:flex-end;margin-top:14px"><button type="button" class="btn btn-light" onclick="editarVenta('${esc(v.id)}')">Volver</button><button type="button" class="btn btn-success" id="gmcFPGuardar" onclick="gmcConfirmarFormaPago()">Confirmar corrección</button></div>`);
+  window.gmcFPActualizar();
+ }catch(e){alert(e.message||mensajeFirebaseGMC(e));}
+};
+window.gmcFPActualizar=()=>{
+ const forma=document.getElementById('gmcFPForma')?.value,info=document.getElementById('gmcFPResumen');if(!info||!gmcFormaPagoVista)return;
+ document.querySelectorAll('[data-gmcfp]').forEach(e=>e.style.display=e.dataset.gmcfp===forma?'':'none');
+ const total=gmcFormaPagoVista.total;
+ info.textContent=forma==='mixto'?'Total distribuido: '+money(Number(document.getElementById('gmcFPEfectivo').value)+Number(document.getElementById('gmcFPTransferencia').value))+' de '+money(total):forma==='credito'?'Saldo resultante: '+money(total-Number(document.getElementById('gmcFPAbono').value)):forma==='transferencia'?'Transferencia disponible para registro en Caja Bancos si no existe vínculo previo.':'Total de la factura: '+money(total);
+};
+window.gmcConfirmarFormaPago=async()=>{
+ try{
+  gmcCorreccionExigir();const vista=gmcFormaPagoVista,boton=document.getElementById('gmcFPGuardar');
+  if(!vista||!boton||boton.disabled||vista.uid!==firebaseAuthGMC.currentUser.uid||!document.getElementById('historialVentas')?.classList.contains('active'))throw Error('Vuelva a abrir la factura.');
+  const v=db.ventas.find(x=>x.id===vista.id);if(!v||esDevuelta(v.id)||Number(v.revision||0)!==vista.revision||v.formaPago!==vista.formaAnterior||v.total!==vista.total||v.abono!==vista.abonoAnterior||v.saldo!==vista.saldoAnterior)throw Error('La factura cambió. Vuelva a abrirla.');
+  const value=id=>document.getElementById(id)?.value||'';
+  const importe=id=>{const val=value(id),n=Number(val);if(!val.trim()||!Number.isFinite(n)||n<0||Math.abs(n*100-Math.round(n*100))>0.000001)throw Error('Importe inválido.');return n;};
+  const formaPago=value('gmcFPForma'),motivo=value('gmcFPMotivo').trim();if(!motivo||motivo.length>250)throw Error('Ingrese el motivo de la corrección.');
+  const datos={tipo:'forma_pago',operacionId:gmcIdVentaSeguro(),ventaId:v.id,revision:vista.revision,formaAnterior:vista.formaAnterior,total:vista.total,abonoAnterior:vista.abonoAnterior,saldoAnterior:vista.saldoAnterior,formaPago,motivo};
+  if(formaPago==='mixto'){datos.pagoEfectivo=importe('gmcFPEfectivo');datos.pagoTransferencia=importe('gmcFPTransferencia');if(datos.pagoEfectivo<=0||datos.pagoTransferencia<=0||Math.round(datos.pagoEfectivo*100)+Math.round(datos.pagoTransferencia*100)!==Math.round(v.total*100))throw Error('Ambos importes deben ser positivos y sumar el total.');}
+  if(formaPago==='credito'){datos.abonoInicial=importe('gmcFPAbono');if(datos.abonoInicial>v.total)throw Error('El abono supera el total.');}
+  if(formaPago==='cheque'){for(const [k,id] of [['bancoCheque','gmcFPBanco'],['numeroCheque','gmcFPNumero'],['titularCheque','gmcFPTitular'],['fechaCobroCheque','gmcFPFecha']]){datos[k]=value(id).trim();if(!datos[k])throw Error('Complete los datos del cheque.');}if(datos.fechaCobroCheque<v.fecha)throw Error('Fecha de cheque anterior a la factura.');}
+  if(!confirm('¿Confirmar el cambio de forma de pago de la factura '+v.numero+'? No modifica el total ni el inventario.'))return;
+  // Conserva el mismo mecanismo de reintento, sin guardar contraseñas.
+  boton.disabled=true;try{const p={adminUid:vista.uid,ventaId:v.id,numero:v.numero,datos};localStorage.setItem(gmcCorrecClave(),JSON.stringify(p));gmcPintarCorreccionPendiente();await gmcCorrecEjecutarPendiente(p);}finally{if(boton.isConnected)boton.disabled=false;}
+ }catch(e){alert(e.message||mensajeFirebaseGMC(e));}
+};
+
 // Anulación con reversión de registro bancario interno: aislada de la edición de ventas.
 const gmcAnularVentaBancoInternoCallable=httpsCallable(gmcFuncionesVentasAdmin,'gmcAnularVentaBancoInternoAdmin',{timeout:100000});
 const gmcCorrecClave=()=> 'gmc_correccion_venta_admin_'+(firebaseAuthGMC.currentUser?.uid||'sin_sesion');
@@ -6774,11 +6814,11 @@ async function gmcCorrecEjecutarPendiente(p){
  if(gmcCorreccionVentaEnCurso)return;
  gmcCorreccionVentaEnCurso=true;
  try{
-  const callable=p.datos?.tipo==='eliminar'&&p.datos?.bancoInterno===true?gmcAnularVentaBancoInternoCallable:gmcEditarVentaCallable;
+  const callable=p.datos?.tipo==='forma_pago'?gmcFormaPagoCallable:p.datos?.tipo==='eliminar'&&p.datos?.bancoInterno===true?gmcAnularVentaBancoInternoCallable:gmcEditarVentaCallable;
   const r=await callable(p.datos);
   if(r.data?.confirmada!==true)throw Error('La función no confirmó la operación.');
   localStorage.removeItem(gmcCorrecClave());gmcPintarCorreccionPendiente();cerrarModal();
-  alert(r.data.repetida?'Operación anterior confirmada sin repetir movimientos.':'Corrección de la factura '+(r.data.numero||p.numero)+' confirmada en Firestore. Inventario y evidencia actualizados de forma atómica.');
+  alert(r.data.repetida?'Operación anterior confirmada sin repetir movimientos.':p.datos?.tipo==='forma_pago'?'Forma de pago de la factura '+(r.data.numero||p.numero)+' corregida. Inventario intacto.':'Corrección de la factura '+(r.data.numero||p.numero)+' confirmada en Firestore. Inventario y evidencia actualizados de forma atómica.');
  }catch(e){
   const rechazoSeguro=['functions/failed-precondition','functions/invalid-argument','functions/permission-denied','functions/unauthenticated','functions/not-found'].includes(e?.code);
   if(rechazoSeguro)localStorage.removeItem(gmcCorrecClave());
@@ -7256,7 +7296,7 @@ function gmcExigirCierreFirebase(){
  if(!firebaseAuthGMC.currentUser||document.body.classList.contains('sesion-bloqueada'))throw Error('Inicie sesión con Firebase.');
  if(!navigator.onLine||!gmcCierresListos||!gmcVentasListas||!gmcAsignacionesListas||!gmcMasterListos.productos||!gmcGastosListos)throw Error('Espere la sincronización confirmada de cierres, ventas, inventario y gastos operativos en Firestore.');
  if(gmcGastoEnCurso||gmcPendienteGasto())throw Error('Hay un gasto operativo pendiente de confirmar. Compruébelo antes de cerrar la caja.');
- if(gmcCierreEnCurso)throw Error('Ya se está confirmando un cierre de caja.');
+ if(gmcCierreEnCurso||gmcPreparandoCierrePago)throw Error('Ya se está preparando o confirmando un cierre de caja.');
  if(gmcPendienteCierre())throw Error('Hay un cierre pendiente. Utilice «Comprobar y reintentar el mismo cierre».');
  if(gmcPendienteVenta()||gmcPendienteAbono()||gmcAperturaPendiente()||gmcVentaEnCurso||gmcAbonoEnCurso||gmcAperturaEscribiendo||gmcMovimientoEnCurso)throw Error('Existe una operación pendiente. Primero compruebe esa operación antes de cerrar la caja.');
 }
@@ -7311,6 +7351,7 @@ async function gmcCierreProgresivoFirebase(pendiente){
    const general=await tx.get(doc(firestoreGMC,'cierresCaja','general_'+cierre.fecha));
    if(existente.exists())return;
    if(final.exists()||general.exists())throw Error('Existe un cierre confirmado. No se creo otro proceso.');
+   await gmcExigirVersionPagoCierre(tx,cierre);
    tx.set(refProceso,{
     id,fecha:cierre.fecha,usuarioId:cierre.usuarioId,operadorId:auth.uid,tipo:cierre.tipo,
     estado:'procesando',creadoServidor:serverTimestamp(),
@@ -7425,6 +7466,7 @@ async function gmcEjecutarCierreFirestore(pendiente){
     const general=await tx.get(doc(firestoreGMC,'cierresCaja','general_'+cierre.fecha));
     if(general.exists())throw Error('El día general ya fue cerrado.');
    }
+   await gmcExigirVersionPagoCierre(tx,cierre);
    // Cierre personal/individual: solo documentos del usuario con asignación abierta.
    const stock=cierre.tipo==='general'?[]:(db.stockUsuarios||[]).filter(a=>a.estado==='abierta'&&a.usuarioId===cierre.usuarioId);
    if(cierre.tipo==='personal'&&stock.length>=GMC_CIERRE_PROGRESIVO_DESDE)throw Error('El cierre personal con '+GMC_CIERRE_PROGRESIVO_DESDE+' o más asignaciones debe utilizar el procedimiento progresivo; no se alteró el inventario.');
@@ -7477,12 +7519,49 @@ async function gmcEjecutarCierreFirestore(pendiente){
   alert('No fue posible confirmar el cierre: '+(error.message||mensajeFirebaseGMC(error))+' El cierre pendiente mantiene su identificador. NO realice un segundo cierre.');
  }finally{gmcCierreEnCurso=false;}
 }
-function gmcPrepararCierreFirebase(tipo,usuarioId,usuario,efectivo,obs){
+// GMC pago V2: la versión de caja se lee ANTES de las ventas usadas en el resumen.
+// Una corrección posterior invalida el cierre en las reglas, incluso si viene de otro navegador.
+let gmcPreparandoCierrePago=false;
+const gmcControlPagoRef=(usuarioId,fecha)=>doc(firestoreGMC,'controlCorreccionesPago',usuarioId+'_'+fecha);
+function gmcVersionPagoSnap(snap){
+ if(snap.metadata?.fromCache||snap.metadata?.hasPendingWrites)throw Error('Control de caja sin confirmar en el servidor.');
+ if(!snap.exists())return '';
+ const version=snap.data().operacionId;
+ if(typeof version!=='string'||!version)throw Error('Control de correcciones de caja inválido.');
+ return version;
+}
+async function gmcExigirVersionPagoCierre(tx,cierre){
+ const actual=gmcVersionPagoSnap(await tx.get(gmcControlPagoRef(cierre.usuarioId,cierre.fecha)));
+ if(actual!==(cierre.controlPagoVersion||''))throw Error('La forma de pago de una venta cambió. Si este cierre aún no existe en Firestore, descarte el intento pendiente y prepare el resumen nuevamente.');
+}
+async function gmcResumenCierrePagoVigente(fecha,usuario,usuarioId,tipo){
+ const auth=firebaseAuthGMC.currentUser,rol=firebaseRolGMC;
+ if(!auth)throw Error('Inicie sesión para preparar el cierre.');
+ const actual=gmcResumenParaCerrar(fecha,usuario,usuarioId,tipo);
+ const version=gmcVersionPagoSnap(await getDocFromServer(gmcControlPagoRef(usuarioId,fecha)));
+ const origen=rol==='admin'?collection(firestoreGMC,'ventas'):query(collection(firestoreGMC,'ventas'),or(where('usuarioVentaId','==',auth.uid),where('cobroLectores','array-contains',auth.uid)));
+ const snap=await getDocsFromServer(origen);
+ if(snap.metadata.fromCache||snap.metadata.hasPendingWrites||firebaseAuthGMC.currentUser?.uid!==auth.uid||firebaseRolGMC!==rol||fecha!==today())throw Error('Cambió la sesión, fecha o sincronización de ventas. Prepare el cierre nuevamente.');
+ const anteriores=db.ventas;
+ let fresco;
+ try{db.ventas=snap.docs.map(d=>({...d.data(),id:d.id}));fresco=gmcResumenParaCerrar(fecha,usuario,usuarioId,tipo);}
+ finally{db.ventas=anteriores;}
+ // No cambiar los valores confirmados por el operador sin avisar. Compara el
+ // resumen y el detalle, sin depender del orden de documentos ni timestamp local.
+ const firma=c=>JSON.stringify({...c,creado:'',detalleImpresion:(c.detalleImpresion||[]).slice().sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b))),chequesDetalle:(c.chequesDetalle||[]).slice().sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)))});
+ if(firma(actual)!==firma(fresco))throw Error('Las ventas cambiaron mientras se preparaba el cierre. Espere la sincronización, revise los valores y confirme nuevamente.');
+ return {...fresco,controlPagoVersion:version};
+}
+async function gmcPrepararCierreFirebase(tipo,usuarioId,usuario,efectivo,obs){
+ if(gmcPreparandoCierrePago)throw Error('Ya se está preparando un cierre.');
+ gmcPreparandoCierrePago=true;
+ try{
  const fecha=fechaSistemaCierre();
  const existente=(db.cierres||[]).find(c=>c.id===gmcIdCierre(usuarioId,fecha));
  if(existente)throw Error('Este usuario ya tiene un cierre confirmado en Firestore para hoy. No puede repetirlo.');
  if((db.cierres||[]).some(c=>c.id==='general_'+fecha)&&tipo!=='general')throw Error('El cierre general del día ya fue confirmado.');
- const c=gmcResumenParaCerrar(fecha,usuario,usuarioId,tipo);
+ const c=await gmcResumenCierrePagoVigente(fecha,usuario,usuarioId,tipo);
+ if(gmcPendienteCierre())throw Error('Ya existe un cierre pendiente.');
  c.efectivo=efectivo;
  c.diferencia=efectivo===null?null:redondeoCierre(efectivo-c.efectivoEsperado);
  c.obs=obs;
@@ -7490,6 +7569,7 @@ function gmcPrepararCierreFirebase(tipo,usuarioId,usuario,efectivo,obs){
  localStorage.setItem(gmcClaveCierrePendiente(),JSON.stringify(pendiente));
  gmcMostrarCierrePendiente();
  return pendiente;
+ }finally{gmcPreparandoCierrePago=false;}
 }
 window.gmcGenerarMiCierreFirebase=async()=>{
  try{
@@ -7510,7 +7590,7 @@ window.gmcGenerarMiCierreFirebase=async()=>{
   if(contado!==null&&(!Number.isFinite(contado)||contado<0||gmcMonto2(contado)!==contado))throw Error('Ingrese un efectivo contado válido con dos decimales.');
   const sobrante=stockPendienteUsuario(usuarioActual.id).reduce((n,a)=>n+Number(a.restante||0),0);
   if(!confirm('¿Cerrar la caja de '+usuarioActual.usuario+' del día '+today()+' y devolver '+sobrante.toFixed(2)+' unidades al stock central de Firestore? Este cierre será definitivo para hoy.'))return;
-  const pendiente=gmcPrepararCierreFirebase('personal',usuarioActual.id,usuarioActual.usuario,contado,document.getElementById('miCierreObs').value.trim());
+  const pendiente=await gmcPrepararCierreFirebase('personal',usuarioActual.id,usuarioActual.usuario,contado,document.getElementById('miCierreObs').value.trim());
   await gmcEjecutarCierreFirestore(pendiente);
  }catch(e){alert(e.message||mensajeFirebaseGMC(e));}
 };
@@ -7535,7 +7615,7 @@ window.gmcGenerarCierreFirebase=async()=>{
    if(abiertos.length)throw Error('Antes del cierre general deben cerrarse las cajas personales con asignaciones abiertas ('+abiertos.length+' pendientes). No se alteró el inventario.');
   }
   if(!confirm('¿Guardar en Firestore el cierre '+(general?'general':'de '+usuario)+' del '+fecha+'? '+(general?'No devuelve existencias.':'Devolverá el stock sobrante asignado al vendedor.')+' No se podrá duplicar.'))return;
-  const pendiente=gmcPrepararCierreFirebase(general?'general':'individual',usuarioId,usuario,efectivo,document.getElementById('cObs').value.trim());
+  const pendiente=await gmcPrepararCierreFirebase(general?'general':'individual',usuarioId,usuario,efectivo,document.getElementById('cObs').value.trim());
   await gmcEjecutarCierreFirestore(pendiente);
  }catch(e){alert(e.message||mensajeFirebaseGMC(e));}
 };
@@ -8183,19 +8263,19 @@ async function gmcBancoAplicarPendiente(p){
   const col=p.tipo==='cuenta'?'cuentasBancarias':p.tipo==='gasto'?'gastosAdministrativos':'movimientosBancarios',ref=doc(firestoreGMC,col,p.registro.id);
   const resultado=await runTransaction(firestoreGMC,async tx=>{
    const ya=await tx.get(ref);
-   if(p.tipo==='movimiento'&&p.registro.tipo==='transferencia_venta'&&p.registro.origenId?.startsWith('venta:')){
-    const idVenta=p.registro.origenId.slice(6);
-    if(!idVenta||idVenta.includes('/'))throw Error('Referencia de venta bancaria inválida.');
-    const ventaBanco=await tx.get(doc(firestoreGMC,'ventas',idVenta));
-    if(!ventaBanco.exists()||ventaBanco.data().anulada===true||ventaBanco.data().estado==='anulada')throw Error('La venta fue anulada o ya no existe: no se registró el depósito interno.');
-    const vb=ventaBanco.data();
-    const esperado=vb.formaPago==='transferencia'?bancoCentavos(vb.total):vb.formaPago==='mixto'?bancoCentavos(vb.pagoTransferencia):0;
-    if(esperado<=0||esperado!==bancoCentavos(p.registro.valor))throw Error('La transferencia cambió desde que se seleccionó: revise la venta.');
-   }
    if(ya.exists()){
     const a=ya.data(),b=p.registro;
     if(a.id!==b.id|| (p.tipo==='cuenta'? (a.banco!==b.banco||a.nombre!==b.nombre||a.saldoInicial!==b.saldoInicial) : p.tipo==='gasto'?(a.valor!==b.valor||a.cuentaBancariaId!==b.cuentaBancariaId||a.fecha!==b.fecha||a.concepto!==b.concepto) : (a.cuentaId!==b.cuentaId||a.valor!==b.valor||a.tipo!==b.tipo||a.origenId!==b.origenId)))throw Error('El identificador ya está utilizado por otra operación. No se realizará ninguna escritura.');
     return 'existente';
+   }
+   if(p.tipo==='movimiento'&&p.registro.tipo==='transferencia_venta'&&p.registro.origenId?.startsWith('venta:')){
+    const idVenta=p.registro.origenId.slice(6);
+    if(!idVenta||idVenta.includes('/'))throw Error('Referencia de venta bancaria inválida.');
+    const ventaBanco=await tx.get(doc(firestoreGMC,'ventas',idVenta));
+    if(!ventaBanco.exists()||ventaBanco.data().anulada===true||ventaBanco.data().devuelta===true||['anulada','devuelta'].includes(ventaBanco.data().estado))return 'origen_obsoleto';
+    const vb=ventaBanco.data();
+    const esperado=vb.formaPago==='transferencia'?bancoCentavos(vb.total):vb.formaPago==='mixto'?bancoCentavos(vb.pagoTransferencia):0;
+    if(esperado<=0||esperado!==bancoCentavos(p.registro.valor))return 'origen_obsoleto';
    }
    if(p.tipo==='movimiento'||p.tipo==='gasto'){
     const cuenta=await tx.get(doc(firestoreGMC,'cuentasBancarias',p.tipo==='gasto'?p.registro.cuentaBancariaId:p.registro.cuentaId));
@@ -8204,6 +8284,7 @@ async function gmcBancoAplicarPendiente(p){
    tx.set(ref,{...p.registro,creadoServidor:serverTimestamp()});return 'nuevo';
   });
   localStorage.removeItem(gmcBancoPendienteClave());gmcBancoActualizarVista();
+  if(resultado==='origen_obsoleto'){cerrarModal();alert('La venta o su transferencia cambió. Se descartó únicamente este intento local no registrado. Consulte la factura y seleccione el origen vigente.');return resultado;}
   cerrarModal();alert(resultado==='nuevo'?'Operación bancaria registrada correctamente en Firestore.':'Operación previamente confirmada; no se ha duplicado.');
   return resultado;
  }finally{gmcBancoOcupado=false;}
@@ -8372,7 +8453,14 @@ window.guardarDepositoCheque=async id=>{
   if(!c||c.estado!=='recibido'||c.devuelta||c.sinOrigen||!gmcBancoCuentaValida(cuentaId)||!gmcBancoFechaValida(fecha)||fecha<c.fecha||fecha>gmcBancoFecha())throw Error('El cheque, la cuenta o la fecha no son válidos.');
   if(!confirm('¿Registrar depósito del cheque sin acreditar todavía al banco?'))return;
   const ref=doc(firestoreGMC,'gestionChequesBanco',id),registro={id,estado:'depositado',cuentaId,fechaDeposito:fecha,fechaEfectivo:'',datos:{id:c.id,ventaId:c.ventaId,numeroVenta:c.numeroVenta,cliente:c.cliente,devuelta:c.devuelta,origen:c.origen,fecha:c.fecha,valor:c.valor,bancoCheque:c.bancoCheque,numeroCheque:c.numeroCheque,titularCheque:c.titularCheque,fechaPrevista:c.fechaPrevista},operadorId:firebaseAuthGMC.currentUser.uid,etapaFirebase:'etapa9'};
-  gmcBancoOcupado=true;try{await runTransaction(firestoreGMC,async tx=>{if((await tx.get(ref)).exists())throw Error('Este cheque ya fue procesado desde otro dispositivo.');tx.set(ref,{...registro,creadoServidor:serverTimestamp()});});}finally{gmcBancoOcupado=false;}
+  gmcBancoOcupado=true;try{await runTransaction(firestoreGMC,async tx=>{
+   if((await tx.get(ref)).exists())throw Error('Este cheque ya fue procesado desde otro dispositivo.');
+   if(id.startsWith('cheque:venta:')){
+    const snap=await tx.get(doc(firestoreGMC,'ventas',c.ventaId)),v=snap.data();
+    if(!snap.exists()||v.anulada===true||v.devuelta===true||['anulada','devuelta'].includes(v.estado)||v.formaPago!=='cheque'||bancoCentavos(v.total)!==bancoCentavos(c.valor)||String(v.bancoCheque||'')!==c.bancoCheque||String(v.numeroCheque||'')!==c.numeroCheque||String(v.titularCheque||'')!==c.titularCheque||String(v.fechaCobroCheque||'')!==c.fechaPrevista)throw Error('El cheque de esta venta cambió. Revise el historial antes de depositar.');
+   }
+   tx.set(ref,{...registro,creadoServidor:serverTimestamp()});
+  });}finally{gmcBancoOcupado=false;}
   cerrarModal();alert('Cheque depositado y sincronizado; todavía no acredita saldo.');
  }catch(e){gmcBancoAviso(e)}
 };
