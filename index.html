@@ -286,6 +286,20 @@
   #historialVentas .gmc-hv-pag{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:12px}
   #historialVentas .gmc-hv-pag .btn{padding:7px 10px;font-size:12px}
   @media(max-width:620px){#historialVentas .gmc-hv-acciones{grid-template-columns:repeat(3,36px)}#historialVentas .gmc-hv-acciones .btn{width:36px;height:36px}}
+  /* Cierre diario administrativo: paginación y desplazamiento exclusivos de estas tablas. */
+  @media screen{
+    #cierres > .grid > .card,#cierres > .card{min-width:0;max-width:100%}
+    #cierres .gmc-cierre15-tabla{width:100%;max-width:100%;max-height:65vh;overflow:auto}
+    #cierres .gmc-cierre15-ventas table{min-width:690px}
+    #cierres .gmc-cierre15-historial table{min-width:1300px}
+    #cierres .gmc-cierre15-tabla th,#cierres .gmc-cierre15-tabla td{padding:7px 8px;vertical-align:middle;overflow-wrap:anywhere}
+    #cierres .gmc-cierre15-tabla thead th{position:sticky;top:0;z-index:1}
+    #cierres .gmc-cierre15-tabla td:first-child,#cierres .gmc-cierre15-ventas td:nth-child(n+5),#cierres .gmc-cierre15-historial td:nth-child(n+3){white-space:nowrap}
+    #cierres .gmc-cierre15-historial td:last-child .btn{padding:6px 8px;font-size:12px;white-space:nowrap}
+    #cierres .gmc-cierre15-pag{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:10px}
+    #cierres .gmc-cierre15-pag .btn{padding:7px 10px;font-size:12px}
+    #cierres .gmc-cierre15-pag .btn:disabled{opacity:.45;cursor:default}
+  }
   @media print{.sidebar,.topbar .actions,.no-print{display:none!important}.app{display:block}main{padding:0}.section{display:none!important}.section.active{display:block!important}.card{box-shadow:none;border:1px solid #ddd}}
 </style>
 </head>
@@ -978,11 +992,13 @@
       </div>
       <div class="card" style="margin-top:14px">
         <h3>Ventas de hoy del cierre seleccionado</h3>
-        <div class="table-wrap"><table><thead><tr><th>Venta</th><th>Usuario</th><th>Cliente</th><th>Forma de cobro</th><th>Total</th><th class="cierre-abono">Abono inicial de crédito</th></tr></thead><tbody id="tbDetalleVentasCierre"></tbody></table></div>
+        <div class="table-wrap gmc-cierre15-tabla gmc-cierre15-ventas" tabindex="0" role="region" aria-label="Ventas de hoy del cierre seleccionado"><table><thead><tr><th>Venta</th><th>Usuario</th><th>Cliente</th><th>Forma de cobro</th><th>Total</th><th class="cierre-abono">Abono inicial de crédito</th></tr></thead><tbody id="tbDetalleVentasCierre"></tbody></table></div>
+        <div id="gmcCierreVentasPag15" class="gmc-cierre15-pag no-print" aria-live="polite"></div>
       </div>
       <div class="card" style="margin-top:14px">
         <h3>Historial de cierres</h3>
-        <div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Usuario</th><th>Ventas</th><th class="cierre-egreso">Gastos operativos</th><th>Ventas netas</th><th>Efectivo ventas</th><th>Transferencias</th><th>Cheques</th><th>Crédito</th><th class="cierre-abono">Abonos crédito</th><th>Efectivo esperado</th><th>Efectivo recibido</th><th>Diferencia</th><th></th></tr></thead><tbody id="tbCierres"></tbody></table></div>
+        <div class="table-wrap gmc-cierre15-tabla gmc-cierre15-historial" tabindex="0" role="region" aria-label="Historial de cierres"><table><thead><tr><th>Fecha</th><th>Usuario</th><th>Ventas</th><th class="cierre-egreso">Gastos operativos</th><th>Ventas netas</th><th>Efectivo ventas</th><th>Transferencias</th><th>Cheques</th><th>Crédito</th><th class="cierre-abono">Abonos crédito</th><th>Efectivo esperado</th><th>Efectivo recibido</th><th>Diferencia</th><th></th></tr></thead><tbody id="tbCierres"></tbody></table></div>
+        <div id="gmcCierreHistorialPag15" class="gmc-cierre15-pag no-print" aria-live="polite"></div>
       </div>
     </section>
     <section id="miCierre" class="section">
@@ -4900,6 +4916,33 @@ function resumenCierreGeneral(fecha){
 function detalleChequesCierreHtml(cheques){
  return Array.isArray(cheques)&&cheques.length?`<h3 style="margin-top:14px">Cheques recibidos (pendientes de verificación bancaria)</h3><div class="table-wrap"><table><thead><tr><th>Venta</th><th>Origen</th><th>Cliente</th><th>Importe</th><th>Banco</th><th>N.º cheque</th><th>Titular de la cuenta</th><th>Fecha prevista de efectivización</th></tr></thead><tbody>${cheques.map(x=>`<tr><td>${esc(x.numero)}</td><td>${esc(x.origen)}</td><td>${esc(x.cliente)}</td><td>${money(x.importe)}</td><td>${esc(x.bancoCheque||'—')}</td><td>${esc(x.numeroCheque||'—')}</td><td>${esc(x.titularCheque||'—')}</td><td>${esc(x.fechaCobroCheque||'No registrada')}</td></tr>`).join('')}</tbody></table></div>`:'';
 }
+// Cierre diario administrativo: orden y páginas de presentación, sin alterar resúmenes ni registros.
+const GMC_CIERRE_REGISTROS_POR_PAGINA=15;
+let gmcCierreVentasPagina15=1,gmcCierreHistorialPagina15=1;
+let gmcCierreFiltroVentas15=null,gmcCierreFechaReciente15=null,gmcCierreVistaActiva15=false;
+function gmcCierrePagina15(registros,pagina){
+ const total=registros.length,totalPaginas=Math.max(1,Math.ceil(total/GMC_CIERRE_REGISTROS_POR_PAGINA));
+ const actual=Math.min(Math.max(1,pagina),totalPaginas),inicio=(actual-1)*GMC_CIERRE_REGISTROS_POR_PAGINA;
+ return {items:registros.slice(inicio,inicio+GMC_CIERRE_REGISTROS_POR_PAGINA),pagina:actual,totalPaginas,total,inicio};
+}
+function gmcCierrePaginador15(p,tipo){
+ const etiqueta=tipo==='ventas'?'Ventas':'Cierres';
+ return `<span class="muted" style="font-size:12px">${etiqueta} ${p.total?p.inicio+1:0}–${p.inicio+p.items.length} de ${p.total} · Página ${p.pagina} de ${p.totalPaginas}</span><div class="actions" style="gap:6px"><button type="button" class="btn btn-light" ${p.pagina<=1?'disabled':''} onclick="gmcCambiarPaginaCierre15('${tipo}',-1)">← Anterior</button><button type="button" class="btn btn-light" ${p.pagina>=p.totalPaginas?'disabled':''} onclick="gmcCambiarPaginaCierre15('${tipo}',1)">Siguiente →</button></div>`;
+}
+function gmcCambiarPaginaCierre15(tipo,delta){
+ if(delta!==-1&&delta!==1)return;
+ if(tipo==='ventas'){gmcCierreVentasPagina15+=delta;previewCierreDia();}
+ else if(tipo==='historial'){gmcCierreHistorialPagina15+=delta;gmcRenderHistorialCierres15();}
+ else return;
+ const pag=document.getElementById(tipo==='ventas'?'gmcCierreVentasPag15':'gmcCierreHistorialPag15');
+ if(pag?.previousElementSibling)pag.previousElementSibling.scrollTop=0;
+}
+function gmcOrdenVentasCierre15(ventas){
+ // Agrupar por nombre de usuario (el mismo que usa el cierre) y seguir el correlativo numérico ascendente.
+ return ventas.slice().sort((a,b)=>nombreUsuarioCierre(a).localeCompare(nombreUsuarioCierre(b),'es')||
+  Number(!a.numero)-Number(!b.numero)||String(a.numero||'').localeCompare(String(b.numero||''),'es',{numeric:true})||
+  String(a.id||'').localeCompare(String(b.id||''),'es'));
+}
 function previewCierreDia(){
  const panel=document.getElementById('previewCierre');if(!panel)return;
  const fecha=fechaSistemaCierre();document.getElementById('cFecha').value=fecha;
@@ -4907,13 +4950,19 @@ function previewCierreDia(){
  const general=usuario===CIERRE_GENERAL;
  const boton=document.getElementById('btnGenerarCierre');if(boton)boton.textContent=general?'Cerrar día GENERAL':'Cerrar día del usuario';
  const detalle=document.getElementById('tbDetalleVentasCierre');
- if(!usuario){document.getElementById('cEfectivoCierre').value='';panel.innerHTML='<div class="empty">No hay ventas ni abonos registrados hoy para cerrar.</div>';detalle.innerHTML='<tr><td colspan="6" class="empty">Sin ventas de hoy</td></tr>';return;}
+ const pag=document.getElementById('gmcCierreVentasPag15');
+ const filtro=JSON.stringify([fecha,usuario]);
+ if(filtro!==gmcCierreFiltroVentas15){gmcCierreVentasPagina15=1;gmcCierreFiltroVentas15=filtro;if(pag?.previousElementSibling)pag.previousElementSibling.scrollTop=0;}
+ if(!usuario){document.getElementById('cEfectivoCierre').value='';panel.innerHTML='<div class="empty">No hay ventas ni abonos registrados hoy para cerrar.</div>';detalle.innerHTML='<tr><td colspan="6" class="empty">Sin ventas de hoy</td></tr>';gmcCierreVentasPagina15=1;if(pag)pag.innerHTML=gmcCierrePaginador15(gmcCierrePagina15([],1),'ventas');return;}
  const r=general?resumenCierreGeneral(fecha):resumenCierreUsuario(fecha,usuario);
  document.getElementById('cEfectivoCierre').value=r.efectivoEsperado.toFixed(2);
  const ef=String(document.getElementById('cEfectivo').value).trim();
  const contado=ef===''?null:Number(ef);
  panel.innerHTML=`<div class="metric-line"><span>${general?'Cierre general':'Usuario'} · Fecha</span><b>${esc(general?NOMBRE_CIERRE_GENERAL:usuario)} · ${esc(fecha)}</b></div>${general?`<div class="metric-line"><span>Usuarios con operaciones hoy</span><b>${r.numUsuarios}</b></div>`:''}<div class="metric-line cierre-egreso"><span>Gastos operativos descontados</span><b>${money(r.gastosOperativos)}</b></div><div class="metric-line"><span>Efectivo (ventas y abonos)</span><b>${money(redondeoCierre(r.efectivoVentas+r.abonosIniciales+r.abonosPosterioresEfectivo))}</b></div><div class="metric-line"><span>Transferencias</span><b>${money(r.transferencias)}</b></div><div class="metric-line"><span>Cheques</span><b>${money(r.chequesRecibidos)}</b></div><div class="metric-line"><strong>Total (efectivo + transferencias + cheques − gastos)</strong><b>${money(redondeoCierre(r.efectivoVentas+r.abonosIniciales+r.abonosPosterioresEfectivo+r.transferencias+r.chequesRecibidos-r.gastosOperativos))}</b></div>${r.sinFormaCobro?`<div class="metric-line"><span>Ventas sin forma registrada</span><b>${money(r.sinFormaCobro)}</b></div>`:''}${contado!==null&&Number.isFinite(contado)&&contado>=0?`<div class="metric-line"><strong>Cuadre de caja</strong><b class="${redondeoCierre(contado-r.efectivoEsperado)===0?'success':'danger'}">${redondeoCierre(contado-r.efectivoEsperado)===0?'CUADRADO':'DIFERENCIA '+money(redondeoCierre(contado-r.efectivoEsperado))}</b></div>`:''}${detalleChequesCierreHtml(r.chequesDetalle)}${detalleGastosOperativosCierreHtml(r.detalleGastosOperativos)}`;
- detalle.innerHTML=r.detalleVentas.map(v=>`<tr><td>${esc(v.numero||'S/N')}</td><td>${esc(nombreUsuarioCierre(v))}</td><td>${esc(v.tercero||'Consumidor final')}</td><td>${esc(detalleFormaCobro(v))}</td><td>${money(v.total)}</td><td class="cierre-abono">${v.formaPago==='credito'?money(v.abonoInicial??(importeCierre(v.abono)-(v.abonosPosteriores||[]).reduce((a,p)=>a+importeCierre(p.valor),0))):'—'}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">Sin ventas para el cierre seleccionado hoy</td></tr>';
+ const pagina=gmcCierrePagina15(gmcOrdenVentasCierre15(r.detalleVentas),gmcCierreVentasPagina15);
+ gmcCierreVentasPagina15=pagina.pagina;
+ if(pag)pag.innerHTML=gmcCierrePaginador15(pagina,'ventas');
+ detalle.innerHTML=pagina.items.map(v=>`<tr><td>${esc(v.numero||'S/N')}</td><td>${esc(nombreUsuarioCierre(v))}</td><td>${esc(v.tercero||'Consumidor final')}</td><td>${esc(detalleFormaCobro(v))}</td><td>${money(v.total)}</td><td class="cierre-abono">${v.formaPago==='credito'?money(v.abonoInicial??(importeCierre(v.abono)-(v.abonosPosteriores||[]).reduce((a,p)=>a+importeCierre(p.valor),0))):'—'}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">Sin ventas para el cierre seleccionado hoy</td></tr>';
 }
 // Copia de detalle para imprimir el cierre sin recalcular sus importes históricos.
 function detalleVentasImpresionCierre(ventas){
@@ -4973,6 +5022,9 @@ function generarMiCierre(){
 }
 function renderCierres(){
  const tabla=document.getElementById('tbCierres');if(!tabla)return;
+ const activa=document.getElementById('cierres').classList.contains('active');
+ if(activa&&!gmcCierreVistaActiva15){gmcCierreVentasPagina15=1;gmcCierreHistorialPagina15=1;}
+ gmcCierreVistaActiva15=activa;
  const fecha=fechaSistemaCierre();document.getElementById('cFecha').value=fecha;
  const combo=document.getElementById('cUsuario'),previo=combo.value,usuarios=usuariosCierreHoy(fecha);
  combo.innerHTML=(usuarios.length?usuarios.map(u=>`<option value="${esc(u)}">${esc(u)}</option>`).join(''):'')+`<option value="${CIERRE_GENERAL}">🌐 Cierre general — todos los usuarios</option>`;
@@ -4981,7 +5033,18 @@ function renderCierres(){
  const general=resumenCierreGeneral(fecha);
  resumen.innerHTML=(usuarios.map(u=>{const r=resumenCierreUsuario(fecha,u);return `<tr><td>${esc(u)}</td><td>${r.numVentas}</td><td>${money(r.ventas)}</td><td class="cierre-egreso">${money(r.gastosOperativos)}</td><td>${money(r.ventasNetas)}</td><td>${money(redondeoCierre(r.efectivoVentas+r.abonosIniciales+r.abonosPosterioresEfectivo))}</td><td>${money(r.transferencias)}</td><td>${money(r.chequesRecibidos)}</td><td>${money(r.ventasCredito)}</td><td class="cierre-abono">${money(r.abonosCredito)}</td><td><b>${money(r.efectivoEsperado)}</b></td></tr>`}).join('')||'<tr><td colspan="11" class="empty">No hay ventas ni abonos registrados hoy</td></tr>')+`<tr style="background:#eaf3ff;font-weight:800"><td>TOTAL GENERAL</td><td>${general.numVentas}</td><td>${money(general.ventas)}</td><td class="cierre-egreso">${money(general.gastosOperativos)}</td><td>${money(general.ventasNetas)}</td><td>${money(redondeoCierre(general.efectivoVentas+general.abonosIniciales+general.abonosPosterioresEfectivo))}</td><td>${money(general.transferencias)}</td><td>${money(general.chequesRecibidos)}</td><td>${money(general.ventasCredito)}</td><td class="cierre-abono">${money(general.abonosCredito)}</td><td>${money(general.efectivoEsperado)}</td></tr>`;
  previewCierreDia();
- tabla.innerHTML=db.cierres.slice().reverse().map(c=>{
+ gmcRenderHistorialCierres15();
+}
+function gmcRenderHistorialCierres15(){
+ const tabla=document.getElementById('tbCierres');if(!tabla)return;
+ const registros=db.cierres.slice().sort((a,b)=>String(b.fecha||'').localeCompare(String(a.fecha||''))||String(b.creado||'').localeCompare(String(a.creado||''))||String(a.id||'').localeCompare(String(b.id||''),'es'));
+ const reciente=registros[0]?.fecha||'';
+ if(reciente!==gmcCierreFechaReciente15){gmcCierreHistorialPagina15=1;gmcCierreFechaReciente15=reciente;}
+ const pagina=gmcCierrePagina15(registros,gmcCierreHistorialPagina15);
+ gmcCierreHistorialPagina15=pagina.pagina;
+ const pag=document.getElementById('gmcCierreHistorialPag15');
+ if(pag)pag.innerHTML=gmcCierrePaginador15(pagina,'historial');
+ tabla.innerHTML=pagina.items.map(c=>{
    const nuevo=Object.prototype.hasOwnProperty.call(c,'efectivoEsperado');
    const dato=n=>nuevo?money(n):'—';
    return `<tr><td>${esc(c.fecha)}</td><td>${esc(c.usuario||'General (anterior)')}</td><td>${money(c.ventas)}</td><td class="cierre-egreso">${c.gastosOperativos==null?'—':money(c.gastosOperativos)}</td><td>${c.ventasNetas==null?'—':money(c.ventasNetas)}</td><td>${dato(c.efectivoVentas)}</td><td>${dato(c.transferencias)}</td><td>${c.chequesRecibidos==null?'—':money(c.chequesRecibidos)}</td><td>${dato(c.ventasCredito)}</td><td class="cierre-abono">${dato(c.abonosCredito)}</td><td>${dato(c.efectivoEsperado)}</td><td>${c.efectivo===null||c.efectivo===undefined?'—':money(c.efectivo)}</td><td>${c.diferencia===null||c.diferencia===undefined?'—':money(c.diferencia)}</td><td><div class="actions" style="flex-wrap:nowrap"><button class="btn btn-light" onclick="verCierre('${c.id}')">Ver</button><button class="btn btn-primary" onclick="imprimirCierre('${c.id}')">🖨 Imprimir</button></div></td></tr>`;
