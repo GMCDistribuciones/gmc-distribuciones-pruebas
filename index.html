@@ -5059,11 +5059,80 @@ function gmcRenderHistorialCierres15(){
    return `<tr><td>${esc(c.fecha)}</td><td>${esc(c.usuario||'General (anterior)')}</td><td>${money(c.ventas)}</td><td class="cierre-egreso">${c.gastosOperativos==null?'—':money(c.gastosOperativos)}</td><td>${c.ventasNetas==null?'—':money(c.ventasNetas)}</td><td>${dato(c.efectivoVentas)}</td><td>${dato(c.transferencias)}</td><td>${c.chequesRecibidos==null?'—':money(c.chequesRecibidos)}</td><td>${dato(c.ventasCredito)}</td><td class="cierre-abono">${dato(c.abonosCredito)}</td><td>${dato(c.efectivoEsperado)}</td><td>${c.efectivo===null||c.efectivo===undefined?'—':money(c.efectivo)}</td><td>${c.diferencia===null||c.diferencia===undefined?'—':money(c.diferencia)}</td><td><div class="actions" style="flex-wrap:nowrap"><button class="btn btn-light" onclick="verCierre('${c.id}')">Ver</button><button class="btn btn-primary" onclick="imprimirCierre('${c.id}')">🖨 Imprimir</button></div></td></tr>`;
  }).join('')||'<tr><td colspan="14" class="empty">Sin cierres guardados</td></tr>';
 }
+// GMC: detalle de inventario del cierre histórico. Solo lectura, sin cambiar cierres ni asignaciones.
+function gmcDetalleStockHistoricoCierre(c){
+ const general=c.tipo==='general',fecha=String(c.fecha||''),usuarioId=String(c.usuarioId||'');
+ const cantidad=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0?v:null;
+ const red=n=>Math.round(n*1000000)/1000000;
+ const guardado=Array.isArray(c.stockDevuelto)?c.stockDevuelto:[];
+ const porProducto=new Map(),otras=new Map(),confirmadas=new Map();
+ let incompleto=false;
+ const nombre=(id,n)=>String(n||guardado.find(x=>x.productoId===id)?.nombre||id||'Producto');
+ function acumular(mapa,id,n,devuelto){
+  const k=String(id||'');if(!k||devuelto===null){incompleto=true;return;}
+  if(!mapa.has(k))mapa.set(k,{productoId:k,nombre:nombre(k,n),devuelto:0});
+  mapa.get(k).devuelto=red(mapa.get(k).devuelto+devuelto);
+ }
+ const retornos=new Map();
+ for(const d of guardado)acumular(retornos,d.productoId,d.nombre,cantidad(d.cantidad));
+ const disponible=window.gmcStockHistoricoCierreDisponible?.()===true;
+ const resumenOriginal=[...retornos.values()].filter(x=>x.devuelto>0);
+ if(!disponible||(!general&&!usuarioId)||!/^\d{4}-\d{2}-\d{2}$/.test(fecha))return {filas:[],otras:resumenOriginal,incompleto:true,disponible};
+ const individuales=Array.isArray(c.devoluciones)?new Map(c.devoluciones.map(d=>[String(d.id),d])):null;
+ const vistos=new Set();
+ for(const a of db.stockUsuarios||[]){
+  if(a.estado!=='cerrada'||a.fechaCierre!==fecha||(!general&&String(a.usuarioId)!==usuarioId))continue;
+  if(!general&&a.ultimoCierreId&&a.ultimoCierreId!==c.id)continue;
+  // Un cierre general consolida las asignaciones que se cerraron en esa fecha, no el stock vigente.
+  const id=String(a.id||''),pid=String(a.productoId||'');
+  if(!id||!pid||vistos.has(id)){incompleto=true;continue;}
+  vistos.add(id);
+  const evidencia=general?null:individuales?.get(id);
+  if(!general&&individuales&&!evidencia){incompleto=true;continue;}
+  const asignado=cantidad(a.cantidad),restante=cantidad(a.restante),devuelto=cantidad(a.devuelto);
+  if(asignado===null||restante!==0||devuelto===null||devuelto>asignado||
+    (evidencia&&(String(evidencia.productoId)!==pid||cantidad(evidencia.cantidad)!==devuelto))){incompleto=true;continue;}
+  acumular(confirmadas,pid,a.nombre,devuelto);
+  if(a.fecha!==fecha){acumular(otras,pid,a.nombre,devuelto);continue;}
+  if(!porProducto.has(pid))porProducto.set(pid,{productoId:pid,nombre:nombre(pid,a.nombre),asignado:0,vendido:0,sobrante:0,devuelto:0});
+  const r=porProducto.get(pid);
+  r.asignado=red(r.asignado+asignado);r.vendido=red(r.vendido+asignado-devuelto);
+  // En el cierre confirmado, el sobrante previo al retorno es lo devuelto en ese mismo cierre.
+  r.sobrante=red(r.sobrante+devuelto);r.devuelto=red(r.devuelto+devuelto);
+ }
+ if(!general&&individuales&&[...individuales.keys()].some(id=>!vistos.has(id)))incompleto=true;
+ // Conservar las cantidades guardadas aun cuando falte el detalle histórico de una asignación.
+ // Nunca imputar al día un retorno que no se pudo vincular con una asignación de esa fecha.
+ if(!general||guardado.length){
+  for(const [pid,r] of retornos){
+   const diferencia=red(r.devuelto-(confirmadas.get(pid)?.devuelto||0));
+   if(diferencia>0){incompleto=true;acumular(otras,pid,r.nombre,diferencia);}
+   else if(diferencia<0)incompleto=true;
+  }
+  if(Array.isArray(c.stockDevuelto)&&[...confirmadas].some(([pid,r])=>r.devuelto>(retornos.get(pid)?.devuelto||0)+0.000001))incompleto=true;
+ }
+ // Si hay asignaciones de ese día aún abiertas o cerradas otro día, no extrapolar cantidades actuales al pasado.
+ if((db.stockUsuarios||[]).some(a=>a.fecha===fecha&&a.estado!=='anulada'&&(general||String(a.usuarioId)===usuarioId)&&a.fechaCierre!==fecha))incompleto=true;
+ const ordenar=(a,b)=>a.nombre.localeCompare(b.nombre,'es')||a.productoId.localeCompare(b.productoId,'es');
+ return {filas:[...porProducto.values()].sort(ordenar),otras:[...otras.values()].filter(x=>x.devuelto>0).sort(ordenar),incompleto,disponible};
+}
+function gmcStockHistoricoCierreHtml(c,impreso=false){
+ if(!adminAutenticado||document.body.classList.contains('sesion-bloqueada'))return '';
+ const r=gmcDetalleStockHistoricoCierre(c),fmt=new Intl.NumberFormat('es-EC',{maximumFractionDigits:6});
+ const h=impreso?'h2':'h3',estilo=impreso?'':' style="margin-top:18px"';
+ const numeros=x=>['asignado','vendido','sobrante','devuelto'].map(k=>`<td class="right valor">${fmt.format(x[k])}</td>`).join('');
+ const total=r.filas.reduce((t,x)=>{for(const k of ['asignado','vendido','sobrante','devuelto'])t[k]+=x[k];return t;},{asignado:0,vendido:0,sobrante:0,devuelto:0});
+ const tabla=`<table${impreso?'':' style="min-width:570px"'}><thead><tr><th>Producto</th><th class="right" style="text-align:right">Stock asignado</th><th class="right" style="text-align:right">Vendido</th><th class="right" style="text-align:right">Sobrante por devolver</th><th class="right" style="text-align:right">Cantidad devuelta</th></tr></thead><tbody>${r.filas.length?r.filas.map(x=>`<tr><td>${esc(x.nombre)}</td>${numeros(x)}</tr>`).join('')+`<tr class="destacado" style="background:#eaf3ff;font-weight:700"><td>TOTAL</td>${numeros(total)}</tr>`:`<tr><td colspan="5" class="empty">${r.incompleto?'Sin detalle de asignaciones verificable.':'Sin productos asignados en esta fecha.'}</td></tr>`}</tbody></table>`;
+ const aviso=`<p style="font-size:11px;color:#667085;margin:6px 0">Fecha: ${esc(c.fecha||'—')}. Solo asignaciones de ese día vinculadas al cierre. Sobrante por devolver: unidades antes de la devolución al cerrar; cantidad devuelta: retorno registrado. No representa stock pendiente actual.</p>`;
+ const otras=r.otras.length?`<${h}${estilo}>Devoluciones de otras fechas o sin detalle diario</${h}><table><thead><tr><th>Producto</th><th class="right valor">Cantidad devuelta</th></tr></thead><tbody>${r.otras.map(x=>`<tr><td>${esc(x.nombre)}</td><td class="right valor">${fmt.format(x.devuelto)}</td></tr>`).join('')}</tbody></table>`:'';
+ const falta=r.incompleto?`<p style="font-size:12px;color:#667085">${r.disponible?'El detalle histórico es incompleto o no coincide con las devoluciones guardadas. No se estiman cantidades faltantes.':'Asignaciones o cierres sin sincronización confirmada. Vuelva a abrir el cierre cuando se confirme la conexión.'}</p>`:'';
+ return `<${h}${estilo}>Productos sobrantes devueltos al inventario</${h}>${aviso}${impreso?tabla:`<div class="table-wrap">${tabla}</div>`}${falta}${otras}`;
+}
 function verCierre(id){
  const c=db.cierres.find(x=>x.id===id);if(!c)return;
  const nuevo=Object.prototype.hasOwnProperty.call(c,'efectivoEsperado');
- if(!nuevo){openModal('Cierre '+c.fecha,`<div class="metric-line"><span>Ventas</span><b>${money(c.ventas)}</b></div><div class="metric-line cierre-egreso"><span>Costo</span><b>${money(c.costo)}</b></div><div class="metric-line cierre-egreso"><span>Gastos</span><b>${money(c.gastos)}</b></div><div class="metric-line"><span>Utilidad</span><b>${money(c.utilidad)}</b></div><div class="metric-line cierre-egreso"><span>Compras</span><b>${money(c.compras)}</b></div><p><b>Observaciones:</b> ${esc(c.obs||'—')}</p>`);return;}
- openModal('Cierre '+c.fecha+' · '+c.usuario,`<div class="metric-line"><span>Usuario</span><b>${esc(c.usuario)}</b></div>${c.gastosOperativos!=null?`<div class="metric-line cierre-egreso"><span>Gastos operativos descontados</span><b>${money(c.gastosOperativos)}</b></div>`:''}<div class="metric-line"><span>Efectivo (ventas y abonos)</span><b>${money(redondeoCierre(Number(c.efectivoVentas||0)+Number(c.abonosIniciales||0)+Number(c.abonosPosterioresEfectivo||0)))}</b></div><div class="metric-line"><span>Transferencias</span><b>${money(c.transferencias)}</b></div>${c.chequesRecibidos!=null?`<div class="metric-line"><span>Cheques</span><b>${money(c.chequesRecibidos)}</b></div>`:''}${c.sinFormaCobro?`<div class="metric-line"><span>Ventas sin forma identificada</span><b>${money(c.sinFormaCobro)}</b></div>`:''}<div class="metric-line"><span>${c.tipo==='personal'?'Efectivo contado':'Efectivo real (efectivo recibido)'}</span><b>${c.efectivo===null?'—':money(c.efectivo)}</b></div><div class="metric-line"><span>Diferencia</span><b>${c.diferencia===null?'—':money(c.diferencia)}</b></div>${detalleChequesCierreHtml(c.chequesDetalle)}${detalleGastosOperativosCierreHtml(c.detalleGastosOperativos)}<p><b>Observaciones:</b> ${esc(c.obs||'—')}</p>`);
+ if(!nuevo){openModal('Cierre '+c.fecha,`<div class="metric-line"><span>Ventas</span><b>${money(c.ventas)}</b></div><div class="metric-line cierre-egreso"><span>Costo</span><b>${money(c.costo)}</b></div><div class="metric-line cierre-egreso"><span>Gastos</span><b>${money(c.gastos)}</b></div><div class="metric-line"><span>Utilidad</span><b>${money(c.utilidad)}</b></div><div class="metric-line cierre-egreso"><span>Compras</span><b>${money(c.compras)}</b></div><p><b>Observaciones:</b> ${esc(c.obs||'—')}</p>${gmcStockHistoricoCierreHtml(c)}`);return;}
+ openModal('Cierre '+c.fecha+' · '+c.usuario,`<div class="metric-line"><span>Usuario</span><b>${esc(c.usuario)}</b></div>${c.gastosOperativos!=null?`<div class="metric-line cierre-egreso"><span>Gastos operativos descontados</span><b>${money(c.gastosOperativos)}</b></div>`:''}<div class="metric-line"><span>Efectivo (ventas y abonos)</span><b>${money(redondeoCierre(Number(c.efectivoVentas||0)+Number(c.abonosIniciales||0)+Number(c.abonosPosterioresEfectivo||0)))}</b></div><div class="metric-line"><span>Transferencias</span><b>${money(c.transferencias)}</b></div>${c.chequesRecibidos!=null?`<div class="metric-line"><span>Cheques</span><b>${money(c.chequesRecibidos)}</b></div>`:''}${c.sinFormaCobro?`<div class="metric-line"><span>Ventas sin forma identificada</span><b>${money(c.sinFormaCobro)}</b></div>`:''}<div class="metric-line"><span>${c.tipo==='personal'?'Efectivo contado':'Efectivo real (efectivo recibido)'}</span><b>${c.efectivo===null?'—':money(c.efectivo)}</b></div><div class="metric-line"><span>Diferencia</span><b>${c.diferencia===null?'—':money(c.diferencia)}</b></div>${detalleChequesCierreHtml(c.chequesDetalle)}${detalleGastosOperativosCierreHtml(c.detalleGastosOperativos)}<p><b>Observaciones:</b> ${esc(c.obs||'—')}</p>${gmcStockHistoricoCierreHtml(c)}`);
 }
 // Informe imprimible del cierre guardado, independiente del estado de los filtros actuales.
 function imprimirCierre(id){
@@ -5097,7 +5166,7 @@ function imprimirCierre(id){
  const detalle=Array.isArray(c.detalleImpresion)?c.detalleImpresion:[];
  const tablaVentas=detalle.length?`<h2>Detalle de ventas del cierre (${detalle.length})</h2><table><thead><tr><th>Venta</th><th>Vendedor</th><th>Cliente</th><th>Forma de cobro</th><th class="valor">Total</th><th class="valor cierre-abono">Abono inicial</th></tr></thead><tbody>${detalle.map(v=>`<tr><td>${esc(v.numero)}</td><td>${esc(v.usuario)}</td><td>${esc(v.cliente)}</td><td>${esc(v.forma)}</td><td class="valor">${money(v.total)}</td><td class="valor cierre-abono">${v.abonoInicial==null?'—':money(v.abonoInicial)}</td></tr>`).join('')}</tbody></table>`:'';
  const devueltos=Array.isArray(c.stockDevuelto)?c.stockDevuelto:[];
- const tablaStock=devueltos.length?`<h2>Productos sobrantes devueltos al inventario</h2><table><thead><tr><th>Producto</th><th class="valor">Cantidad devuelta</th></tr></thead><tbody>${devueltos.map(x=>`<tr><td>${esc(x.nombre||'Producto')}</td><td class="valor">${esc(Number(x.cantidad||0).toFixed(2))}</td></tr>`).join('')}</tbody></table>`:'';
+ const tablaStock=adminAutenticado?gmcStockHistoricoCierreHtml(c,true):devueltos.length?`<h2>Productos sobrantes devueltos al inventario</h2><table><thead><tr><th>Producto</th><th class="valor">Cantidad devuelta</th></tr></thead><tbody>${devueltos.map(x=>`<tr><td>${esc(x.nombre||'Producto')}</td><td class="valor">${esc(Number(x.cantidad||0).toFixed(2))}</td></tr>`).join('')}</tbody></table>`:'';
  const tablaGastosOperativos=Array.isArray(c.detalleGastosOperativos)&&c.detalleGastosOperativos.length?`<h2>Detalle de gastos operativos descontados</h2><table><thead><tr><th>Vendedor</th><th>Concepto</th><th>Observaciones</th><th class="valor cierre-egreso">Importe</th></tr></thead><tbody>${c.detalleGastosOperativos.map(g=>`<tr><td>${esc(g.usuario||'')}</td><td>${esc(g.concepto||'')}</td><td>${esc(g.observaciones||'—')}</td><td class="valor cierre-egreso">${money(g.valor)}</td></tr>`).join('')}</tbody></table>`:'';
  const titulo=`Cierre de caja · ${c.fecha||''} · ${c.usuario||'General'}`;
  imprimirDocumentoNativo(`<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>${esc(titulo)}</title><style>
@@ -6055,6 +6124,11 @@ window.gmcMarcarVisitaRuta=async(clienteId,visitado)=>{
 };
 let gmcAsignacionesListas=false;
 let gmcAsignacionesUnsub=null;
+// Consulta histórica administrativa: no se crean listeners ni lecturas adicionales.
+window.gmcStockHistoricoCierreDisponible=()=>{
+ const auth=firebaseAuthGMC.currentUser;
+ return !!(adminAutenticado&&firebaseRolGMC==='admin'&&auth&&!document.body.classList.contains('sesion-bloqueada')&&navigator.onLine&&gmcMasterSesion===auth.uid&&gmcAsignacionesListas&&gmcCierresListos);
+};
 // Cierre diario administrativo: consulta visual de asignaciones ya sincronizadas, sin escrituras.
 window.gmcRenderStockCierreAdmin=()=>{
  const panel=document.getElementById('gmcCierreStockAdminPanel'),tabla=document.getElementById('gmcCierreStockAdminFilas'),estado=document.getElementById('gmcCierreStockAdminEstado');
