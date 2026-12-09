@@ -5762,7 +5762,7 @@ window.gmcSolicitarSalidaFirebase=async()=>{
    const origen=query(collection(firestoreGMC,'procesosCierre'),where(rol==='admin'?'operadorId':'usuarioId','==',id));
    const snap=await getDocsFromServer(origen);
    if(snap.metadata.fromCache||snap.metadata.hasPendingWrites)throw Error('El servidor no confirmó los procesos de cierre.');
-   if(snap.docs.some(d=>d.data().estado==='procesando'))return gmcAdvertirSalida(['Cierre de caja en proceso en Firestore. Compruebe y termine el mismo cierre.']);
+   if(snap.docs.some(d=>d.data().estado==='procesando'||(d.data().motor==='servidor-v1'&&d.data().estado==='rechazado')))return gmcAdvertirSalida(['Cierre de caja en proceso en Firestore. Compruebe y termine el mismo cierre.']);
   }
   if(gmcSesionUid!==id||firebaseAuthGMC.currentUser?.uid!==id||firebaseRolGMC!==rol||gmcEfectuandoSalida)return;
   motivos=gmcMotivosSalidaPendiente();if(motivos.length)return gmcAdvertirSalida(motivos);
@@ -7270,11 +7270,17 @@ function gmcMostrarCierrePendiente(){
  const pendiente=gmcPendienteCierre();
  for(const id of ['gmcCierrePendienteAdmin','gmcCierrePendienteVendedor']){
   const n=document.getElementById(id);if(!n)continue;
+  const remoto=pendiente?gmcProcesosServidor.find(p=>p.id===pendiente.cierre?.id):gmcProcesosServidor.find(p=>['procesando','rechazado'].includes(p.estado)&&p.operadorId!==firebaseAuthGMC.currentUser?.uid);
+  if(remoto&&remoto.motor==='servidor-v1'){
+   n.style.display='';
+   n.innerHTML='<strong>'+esc(remoto.cierre?.usuario||remoto.usuarioId)+' · '+esc(remoto.fecha)+' · '+esc(remoto.estado==='rechazado'?'Solicitud rechazada sin devolución: '+(remoto.motivoServidor||'Revise los datos.'):remoto.estado==='cerrado'?'Cierre confirmado; actualizando historial.':'Cierre registrado en el servidor. Puede cerrar el navegador; el proceso ya no depende del teléfono.')+'</strong>'+(pendiente&&remoto.estado!=='cerrado'?'<div class="actions" style="margin-top:8px">'+(remoto.estado==='rechazado'?'<button class="btn btn-light" onclick="gmcDescartarCierreFirebase()">Descartar solicitud rechazada</button>':'<button class="btn btn-warning" onclick="gmcReintentarCierreFirebase()">Comprobar el mismo cierre</button>')+'</div>':!pendiente&&firebaseRolGMC==='admin'&&adminAutenticado&&remoto.estado!=='cerrado'?'<div class="actions" style="margin-top:8px"><button class="btn btn-light" data-id="'+esc(remoto.id)+'" onclick="gmcGestionarCierreServidorAjeno(this.dataset.id)">'+(remoto.estado==='rechazado'?'Descartar solicitud rechazada':'Reintentar solicitud del vendedor')+'</button></div>':'');continue;
+  }
   n.style.display=pendiente?'':'none';
   n.innerHTML=pendiente?'<strong>⚠️ Cierre pendiente de comprobación: '+esc(pendiente.fecha)+' · '+esc(pendiente.usuario)+'. No intente crear un segundo cierre.</strong><div class="actions" style="margin-top:8px"><button class="btn btn-primary" onclick="gmcDiagnosticarCierreFirebase()">Diagnosticar permisos (solo lectura)</button>'+((pendiente.fecha<today())?'<button class="btn btn-primary" onclick="gmcAuditarCierreHistoricoFirebase()">Auditar recuperación anterior (solo lectura)</button>':'')+'<button class="btn btn-warning" onclick="gmcReintentarCierreFirebase()">Comprobar y reintentar el mismo cierre</button><button class="btn btn-light" onclick="gmcDescartarCierreFirebase()">Descartar solo si no existe en Firestore</button></div>':'';
  }
 }
 function gmcDetenerCierresFirebase(){
+ if(gmcProcesosServidorUnsub){gmcProcesosServidorUnsub();gmcProcesosServidorUnsub=null;}gmcProcesosServidor=[];
  if(gmcCierresUnsub){try{gmcCierresUnsub()}catch{}gmcCierresUnsub=null;}
  // No se borran silenciosamente cierres históricos que solo estaban en el navegador.
  db.cierresLocalesHistoricos=Array.isArray(db.cierresLocalesHistoricos)?db.cierresLocalesHistoricos:[];
@@ -7296,19 +7302,20 @@ function gmcSuscribirCierresFirebase(uidSesion){
   gmcCierresListos=!snap.metadata.fromCache&&!snap.metadata.hasPendingWrites;
   gmcAvisoCierres(snap.metadata.fromCache?'Cierres en caché. Espere confirmación del servidor antes de cerrar.':snap.metadata.hasPendingWrites?'Hay cierres pendientes de confirmar.':'Cierres conectados a Firestore · '+db.cierres.length+' registro(s) visibles.');
   try{localStorage.setItem(KEY,JSON.stringify(db))}catch(error){console.warn('Respaldo local de cierres',error)}
-  gmcMostrarCierrePendiente();renderAll();gmcRenderVentaPostCierre();
+  gmcLimpiarPendienteConfirmadoServidor();gmcMostrarCierrePendiente();renderAll();gmcRenderVentaPostCierre();
  },error=>{
   if(gmcMasterSesion!==uidSesion)return;
   gmcCierresListos=false;db.cierres=[];
   gmcAvisoCierres('No se pudo leer cierres de Firestore: '+mensajeFirebaseGMC(error));renderAll();gmcRenderVentaPostCierre();
  });
  gmcMostrarCierrePendiente();
+ gmcSuscribirProcesosServidor(uidSesion);
  // Si un cierre progresivo quedo a medias en otro telefono, recuperar su ID original.
  if(firebaseRolGMC==='vendedor'){
   getDocsFromServer(query(collection(firestoreGMC,'procesosCierre'),where('usuarioId','==',uidSesion)))
    .then(snap=>{
     if(firebaseAuthGMC.currentUser?.uid!==uidSesion||gmcPendienteCierre())return;
-    const pendiente=snap.docs.find(d=>d.data().estado==='procesando'&&d.data().tipo==='personal'&&d.data().operadorId===uidSesion);
+    const pendiente=snap.docs.find(d=>d.data().motor!=='servidor-v1'&&d.data().estado==='procesando'&&d.data().tipo==='personal'&&d.data().operadorId===uidSesion);
     if(!pendiente)return;
     const d=pendiente.data(),p={operadorId:uidSesion,fecha:d.fecha,usuario:d.cierre.usuario,cierre:d.cierre};
     localStorage.setItem(gmcClaveCierrePendiente(),JSON.stringify(p));
@@ -7588,6 +7595,113 @@ async function gmcCierreProgresivoFirebase(pendiente){
  return {existente:false,cierre:{...confirmado.data(),id}};
 }
 
+function gmcFirmaCierreServidor(c){
+ const normal=v=>{
+  if(v===null||typeof v!=='object')return v;
+  if(Number.isInteger(v.seconds)&&Number.isInteger(v.nanoseconds)&&(typeof v.toMillis==='function'||Object.keys(v).every(k=>['seconds','nanoseconds','type'].includes(k))))return {seconds:v.seconds,nanoseconds:v.nanoseconds};
+  if(Array.isArray(v))return v.map(normal);
+  return Object.fromEntries(Object.keys(v).sort().map(k=>[k,normal(v[k])]));
+ };
+ const copia={...c};
+ for(const k of ['creado','efectivo','diferencia','obs','controlPagoVersion'])delete copia[k];
+ for(const k of ['detalleImpresion','chequesDetalle','detalleGastosOperativos'])copia[k]=(copia[k]||[]).map(normal).sort((a,b)=>{const x=JSON.stringify(a),y=JSON.stringify(b);return x<y?-1:x>y?1:0;});
+ return JSON.stringify(normal(copia));
+}
+function gmcFirmaStockServidor(asignaciones){
+ const rows=asignaciones.filter(a=>a.estado==='abierta').map(a=>[a.id,a.usuarioId,a.productoId,a.fecha,a.cantidad,a.restante]);
+ rows.sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0);
+ return JSON.stringify(rows);
+}
+async function gmcHashCierreServidor(texto){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(texto))),x=>x.toString(16).padStart(2,'0')).join('');}
+let gmcProcesosServidorUnsub=null;
+let gmcProcesosServidor=[];
+function gmcEsCierreServidor(p){return p.motor==='servidor-v1';}
+function gmcLimpiarPendienteConfirmadoServidor(){
+ const p=gmcPendienteCierre();if(!p?.cierre)return;
+ const final=db.cierres.find(c=>c.id===p.cierre.id&&c.usuarioId===p.cierre.usuarioId&&c.fecha===p.fecha);
+ if(gmcCierresListos&&final&&gmcProcesosServidor.some(x=>x.id===final.id&&x.estado==='cerrado'))localStorage.removeItem(gmcClaveCierrePendiente());
+}
+function gmcSuscribirProcesosServidor(uidSesion){
+ if(gmcProcesosServidorUnsub)gmcProcesosServidorUnsub();
+ gmcProcesosServidor=[];
+ if(firebaseRolGMC!=='admin'&&!usuarioActual?.modulos.includes('ventas'))return;
+ const origen=firebaseRolGMC==='admin'?collection(firestoreGMC,'procesosCierre'):query(collection(firestoreGMC,'procesosCierre'),where('usuarioId','==',uidSesion));
+ gmcProcesosServidorUnsub=onSnapshot(origen,{includeMetadataChanges:true},snap=>{
+  if(firebaseAuthGMC.currentUser?.uid!==uidSesion||gmcMasterSesion!==uidSesion||snap.metadata.fromCache||snap.metadata.hasPendingWrites)return;
+  gmcProcesosServidor=snap.docs.map(d=>d.data()).filter(d=>d.motor==='servidor-v1');
+  gmcLimpiarPendienteConfirmadoServidor();
+  if(!gmcPendienteCierre()){
+   const x=gmcProcesosServidor.find(d=>d.operadorId===uidSesion&&['procesando','rechazado'].includes(d.estado));
+   if(x)localStorage.setItem(gmcClaveCierrePendiente(),JSON.stringify({operadorId:uidSesion,fecha:x.fecha,usuario:x.cierre.usuario,cierre:x.cierre,motor:x.motor,firmaStock:x.firmaStock}));
+  }
+  gmcMostrarCierrePendiente();renderAll();
+ },e=>console.warn('Consulta de solicitudes de cierre',e.code||''));
+}
+// Recuperación administrativa: únicamente reintentar o descartar una solicitud rechazada sin escrituras.
+window.gmcGestionarCierreServidorAjeno=async id=>{
+ if(firebaseRolGMC!=='admin'||!adminAutenticado||!firebaseAuthGMC.currentUser||gmcCierreEnCurso)return;
+ if(!navigator.onLine)return alert('Necesita conexión para comprobar la solicitud.');
+ const auth=firebaseAuthGMC.currentUser,ref=gmcRutaProcesoCierre(id),fin=doc(firestoreGMC,'cierresCaja',id);
+ gmcCierreEnCurso=true;
+ try{
+  const s=await getDocFromServer(ref);if(!s.exists()||s.data().motor!=='servidor-v1')throw Error('No se encontró una solicitud del servidor.');
+  const p=s.data();if(!['procesando','rechazado'].includes(p.estado))throw Error('El cierre ya no está pendiente.');
+  if(!confirm((p.estado==='rechazado'?'¿Descartar la solicitud rechazada SIN devoluciones de ':'¿Reintentar el mismo cierre de ')+p.cierre.usuario+' · '+p.fecha+'?'))return;
+  if(firebaseAuthGMC.currentUser?.uid!==auth.uid||firebaseRolGMC!=='admin')throw Error('La sesión cambió.');
+  await runTransaction(firestoreGMC,async tx=>{
+   const q=await tx.get(ref),f=await tx.get(fin);if(f.exists()||!q.exists())throw Error('El estado del cierre cambió.');
+   const d=q.data();if(d.motor!=='servidor-v1'||d.estado!==p.estado||d.creadoServidor?.seconds!==p.creadoServidor?.seconds||d.creadoServidor?.nanoseconds!==p.creadoServidor?.nanoseconds||d.procesados.length||d.devoluciones.length)throw Error('La solicitud cambió.');
+   if(p.estado==='rechazado')tx.delete(ref);
+   else {if(d.reintento>=30)throw Error('Límite de reintentos alcanzado; requiere revisión.');tx.update(ref,{reintento:d.reintento+1});}
+  });
+  alert(p.estado==='rechazado'?'Solicitud descartada sin modificar caja ni inventario.':'Reintento registrado en el servidor.');
+ }catch(e){alert(e.message||mensajeFirebaseGMC(e));}finally{gmcCierreEnCurso=false;}
+};
+async function gmcSolicitarCierreServidor(pendiente){
+ const auth=firebaseAuthGMC.currentUser,c=pendiente.cierre;
+ if(!auth||auth.uid!==pendiente.operadorId)throw Error('Sesión de cierre diferente.');
+ const ref=gmcRutaProcesoCierre(c.id),fin=doc(firestoreGMC,'cierresCaja',c.id);
+ const anterior=await getDocFromServer(ref);
+ const finalPrevio=await getDocFromServer(fin);
+ if(firebaseAuthGMC.currentUser?.uid!==auth.uid)throw Error('La sesión cambió.');
+ if(finalPrevio.exists()){if(finalPrevio.data().usuarioId!==c.usuarioId||finalPrevio.data().fecha!==c.fecha)throw Error('Cierre existente inconsistente.');localStorage.removeItem(gmcClaveCierrePendiente());gmcMostrarCierrePendiente();alert('Cierre confirmado en Firestore. No se duplicó el inventario.');return true;}
+ if(anterior.exists()&&anterior.data().motor!=='servidor-v1')return false;
+ if(anterior.exists()){
+  const p=anterior.data();
+  if(p.operadorId!==auth.uid)throw Error('El proceso pertenece a otro operador.');
+  if(p.estado==='cerrado'){
+   const f=await getDocFromServer(fin);if(!f.exists())throw Error('Falta el cierre definitivo. Consulte al administrador.');
+   localStorage.removeItem(gmcClaveCierrePendiente());gmcMostrarCierrePendiente();alert('Cierre confirmado en Firestore. No se duplicó el inventario.');return true;
+  }
+  if(p.estado==='rechazado')throw Error('Solicitud rechazada sin devoluciones. '+(p.motivoServidor||'Revise los datos y descarte el intento.'));
+  if(p.estado!=='procesando')throw Error('Estado de cierre no reconocido.');
+  if(p.reintento>=30)throw Error('Se alcanzó el límite de reintentos manuales. Solicite una revisión administrativa; no cree otro cierre.');
+  await runTransaction(firestoreGMC,async tx=>{const s=await tx.get(ref);if(s.exists()&&s.data().motor==='servidor-v1'&&s.data().operadorId===auth.uid&&s.data().estado==='procesando'&&s.data().reintento<30)tx.update(ref,{reintento:s.data().reintento+1});});
+  alert('El cierre sigue registrado en el servidor. Puede cerrar el navegador; consulte el resultado al regresar.');return true;
+ }
+ if(c.fecha!==today())throw Error('El intento no fue registrado en el servidor y su fecha ya pasó.');
+ if(!Array.isArray(c.detalleImpresion))throw Error('Falta el resumen original. Compruebe el cierre antes de reintentar.');
+ const firma=await gmcHashCierreServidor(gmcFirmaCierreServidor(c));
+ if(!/^[a-f0-9]{64}$/.test(pendiente.firmaStock||''))throw Error('Falta la confirmación original de existencias.');
+ const compacto=Object.fromEntries(['id','fecha','usuarioId','usuario','tipo','creado','ventas','efectivoEsperado','efectivo','obs','controlPagoVersion'].map(k=>[k,c[k]]));
+ const estado=await runTransaction(firestoreGMC,async tx=>{
+  const s=await tx.get(ref),f=await tx.get(fin),g=await tx.get(doc(firestoreGMC,'cierresCaja','general_'+c.fecha));
+  if(f.exists())return 'cerrado';
+  if(s.exists())return 'existe';
+  if(g.exists())throw Error('El cierre general ya existe.');
+  await gmcExigirVersionPagoCierre(tx,c);
+  tx.set(ref,{id:c.id,fecha:c.fecha,usuarioId:c.usuarioId,operadorId:auth.uid,tipo:c.tipo,estado:'procesando',creadoServidor:serverTimestamp(),asignacionesIds:[],procesados:[],devoluciones:[],retornos:{},cierre:compacto,motor:'servidor-v1',firmaResumen:firma,firmaStock:pendiente.firmaStock,reintento:0});
+  return 'aceptado';
+ });
+ if(estado==='cerrado'){const f=await getDocFromServer(fin);if(!f.exists()||f.data().usuarioId!==c.usuarioId)throw Error('No se pudo comprobar el cierre existente.');localStorage.removeItem(gmcClaveCierrePendiente());gmcMostrarCierrePendiente();alert('El cierre ya está confirmado.');return true;}
+ const confirmado=await getDocFromServer(ref);
+ if(firebaseAuthGMC.currentUser?.uid!==auth.uid||!confirmado.exists()||confirmado.data().operadorId!==auth.uid)throw Error('No se pudo confirmar la solicitud en el servidor.');
+ if(confirmado.data().motor!=='servidor-v1')return false;
+ if(confirmado.data().estado==='rechazado')throw Error('Solicitud rechazada sin devolución. '+(confirmado.data().motivoServidor||''));
+ if(confirmado.data().estado==='cerrado'){const f=await getDocFromServer(fin);if(!f.exists())throw Error('No se encontró el cierre confirmado.');localStorage.removeItem(gmcClaveCierrePendiente());gmcMostrarCierrePendiente();alert('Cierre confirmado en Firestore.');return true;}
+ alert('Solicitud de cierre registrada en Firestore. El servidor procesa la devolución aunque cierre el navegador. Consulte el resultado en Mi cierre o Historial de cierres.');return true;
+}
+
 async function gmcEjecutarCierreFirestore(pendiente){
  const auth=firebaseAuthGMC.currentUser;
  if(!auth||pendiente.operadorId!==auth.uid)throw Error('Este cierre pertenece a otra sesión Firebase.');
@@ -7597,6 +7711,8 @@ async function gmcEjecutarCierreFirestore(pendiente){
  gmcCierreEnCurso=true;
  try{
   const cierre=pendiente.cierre,refCierre=doc(firestoreGMC,'cierresCaja',cierre.id);
+  if(gmcEsCierreServidor(pendiente)&&await gmcSolicitarCierreServidor(pendiente))return;
+  if(!gmcEsCierreServidor(pendiente)){const registrado=await getDocFromServer(gmcRutaProcesoCierre(cierre.id));if(registrado.exists()&&registrado.data().motor==='servidor-v1'&&await gmcSolicitarCierreServidor(pendiente))return;}
   const tieneAsignaciones=cierre.tipo==='personal'||cierre.tipo==='individual';
   const procesoGuardado=tieneAsignaciones?await getDocFromServer(gmcRutaProcesoCierre(cierre.id)):null;
   const umbral=cierre.tipo==='individual'?1:GMC_CIERRE_PROGRESIVO_DESDE;
@@ -7718,7 +7834,11 @@ async function gmcPrepararCierreFirebase(tipo,usuarioId,usuario,efectivo,obs){
  c.efectivo=efectivo;
  c.diferencia=efectivo===null?null:redondeoCierre(efectivo-c.efectivoEsperado);
  c.obs=obs;
- const pendiente={operadorId:firebaseAuthGMC.currentUser.uid,fecha,usuario,cierre:c};
+ const stock=(db.stockUsuarios||[]).filter(a=>tipo==='general'||a.usuarioId===usuarioId);
+ const operadorId=firebaseAuthGMC.currentUser?.uid;
+ const firmaStock=await gmcHashCierreServidor(gmcFirmaStockServidor(stock));
+ if(!operadorId||firebaseAuthGMC.currentUser?.uid!==operadorId||fecha!==today()||gmcPendienteCierre())throw Error('Cambió la sesión, la fecha o existe otro cierre pendiente.');
+ const pendiente={operadorId,fecha,usuario,cierre:c,motor:'servidor-v1',firmaStock};
  localStorage.setItem(gmcClaveCierrePendiente(),JSON.stringify(pendiente));
  gmcMostrarCierrePendiente();
  return pendiente;
@@ -7729,12 +7849,12 @@ window.gmcGenerarMiCierreFirebase=async()=>{
   gmcExigirCierreFirebase();
   if(firebaseRolGMC!=='vendedor'||!usuarioActual||!usuarioActual.modulos.includes('ventas'))throw Error('Ingrese con su usuario vendedor autorizado.');
   const procesos=await getDocsFromServer(query(collection(firestoreGMC,'procesosCierre'),where('usuarioId','==',firebaseAuthGMC.currentUser.uid)));
-  const remotoPendiente=procesos.docs.find(d=>d.data().estado==='procesando');
+  const remotoPendiente=procesos.docs.find(d=>d.data().estado==='procesando'||(d.data().motor==='servidor-v1'&&d.data().estado==='rechazado'));
   if(remotoPendiente){
    const anterior=remotoPendiente.data();
    if(anterior.tipo!=='personal'||anterior.operadorId!==firebaseAuthGMC.currentUser.uid)
     throw Error('Existe un cierre de su caja iniciado por el administrador. No puede comenzar otro; consulte al administrador para finalizar el mismo proceso.');
-   localStorage.setItem(gmcClaveCierrePendiente(),JSON.stringify({operadorId:firebaseAuthGMC.currentUser.uid,fecha:anterior.fecha,usuario:anterior.cierre.usuario,cierre:anterior.cierre}));
+   localStorage.setItem(gmcClaveCierrePendiente(),JSON.stringify({operadorId:firebaseAuthGMC.currentUser.uid,fecha:anterior.fecha,usuario:anterior.cierre.usuario,cierre:anterior.cierre,...(anterior.motor==='servidor-v1'?{motor:anterior.motor,firmaStock:anterior.firmaStock}:{})}));
    gmcMostrarCierrePendiente();
    throw Error('Ya existe un cierre progresivo pendiente de '+anterior.fecha+'. Debe completar ese mismo cierre antes de crear otro.');
   }
@@ -7762,7 +7882,7 @@ window.gmcGenerarCierreFirebase=async()=>{
   if(dato===''||!Number.isFinite(efectivo)||efectivo<0||gmcMonto2(efectivo)!==efectivo)throw Error('Ingrese el efectivo recibido con máximo dos decimales. Si es cero, escriba 0.');
   if(general){
    const procesos=await getDocsFromServer(collection(firestoreGMC,'procesosCierre'));
-   const inconclusos=procesos.docs.filter(d=>d.data().estado==='procesando');
+   const inconclusos=procesos.docs.filter(d=>d.data().estado==='procesando'||(d.data().motor==='servidor-v1'&&d.data().estado==='rechazado'));
    if(inconclusos.length)throw Error('Hay cierres progresivos de vendedores pendientes ('+inconclusos.length+'). Confírmelos antes del cierre general.');
    const abiertos=(db.stockUsuarios||[]).filter(a=>a.estado==='abierta');
    if(abiertos.length)throw Error('Antes del cierre general deben cerrarse las cajas personales con asignaciones abiertas ('+abiertos.length+' pendientes). No se alteró el inventario.');
@@ -8020,6 +8140,11 @@ window.gmcDescartarCierreFirebase=async()=>{
   const s=await getDocFromServer(doc(firestoreGMC,'cierresCaja',p.cierre.id));
   if(s.exists())return alert('Este cierre ya existe en Firestore. No lo descarte. Utilice «Comprobar y reintentar».');
   const proceso=await getDocFromServer(gmcRutaProcesoCierre(p.cierre.id));
+  if(proceso.exists()&&proceso.data().motor==='servidor-v1'&&proceso.data().estado==='rechazado'){
+   if(!confirm('El servidor rechazó esta solicitud sin devolver existencias. ¿Descartar y preparar un nuevo cierre?'))return;
+   await runTransaction(firestoreGMC,async tx=>{const q=await tx.get(gmcRutaProcesoCierre(p.cierre.id));const f=await tx.get(doc(firestoreGMC,'cierresCaja',p.cierre.id));if(f.exists()||!q.exists()||q.data().motor!=='servidor-v1'||q.data().estado!=='rechazado'||q.data().procesados.length||q.data().devoluciones.length)throw Error('El estado cambió. No se descartó.');tx.delete(gmcRutaProcesoCierre(p.cierre.id));});
+   localStorage.removeItem(gmcClaveCierrePendiente());gmcMostrarCierrePendiente();alert('Solicitud descartada sin cambios de inventario.');return;
+  }
   if(proceso.exists())return alert('Este cierre tiene devoluciones progresivas reservadas o confirmadas en Firestore. NO puede descartarlo. Utilice «Comprobar y reintentar» para terminar el mismo cierre.');
   if(!confirm('Firestore confirma que este cierre NO está registrado. ¿Descartar únicamente este intento pendiente?'))return;
   localStorage.removeItem(gmcClaveCierrePendiente());gmcMostrarCierrePendiente();
