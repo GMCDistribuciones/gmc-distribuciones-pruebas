@@ -991,6 +991,12 @@
         <h3>Resumen de ventas de hoy por usuario</h3>
         <div class="table-wrap"><table><thead><tr><th>Usuario</th><th>Ventas</th><th>Total vendido</th><th class="cierre-egreso">Gastos operativos</th><th>Ventas netas</th><th>Ventas efectivo</th><th>Transferencias</th><th>Cheques recibidos</th><th>Ventas crédito</th><th class="cierre-abono">Abonos de crédito</th><th>Efectivo total recibido</th></tr></thead><tbody id="tbResumenUsuariosCierre"></tbody></table></div>
       </div>
+      <div class="card" id="gmcCierreStockAdminPanel" style="display:none;margin-top:14px">
+        <h3>Stock asignado y sobrantes por usuario · Hoy</h3>
+        <p class="muted" id="gmcCierreStockAdminEstado" style="font-size:12px" aria-live="polite"></p>
+        <p class="muted" style="font-size:12px">Todos los usuarios, independientemente del cierre seleccionado. Incluye asignaciones abiertas (también de días anteriores) y cerradas hoy. Vendido corresponde a esas asignaciones; sobrante es lo que aún está por devolver y devuelto hoy es lo que ya regresó al inventario central. No incluye asignaciones anuladas.</p>
+        <div class="table-wrap gmc-cierre15-tabla" tabindex="0" role="region" aria-label="Stock asignado y sobrantes por usuario"><table style="min-width:610px"><thead><tr><th>Usuario / vendedor</th><th>Producto</th><th class="right">Stock asignado</th><th class="right">Vendido</th><th class="right">Sobrante por devolver</th><th class="right">Devuelto hoy</th></tr></thead><tbody id="gmcCierreStockAdminFilas"></tbody></table></div>
+      </div>
       <div class="card" style="margin-top:14px">
         <h3>Ventas de hoy del cierre seleccionado</h3>
         <div class="table-wrap gmc-cierre15-tabla gmc-cierre15-ventas" tabindex="0" role="region" aria-label="Ventas de hoy del cierre seleccionado"><table><thead><tr><th>Venta</th><th>Usuario</th><th>Cliente</th><th>Forma de cobro</th><th>Total</th><th class="cierre-abono">Abono inicial de crédito</th></tr></thead><tbody id="tbDetalleVentasCierre"></tbody></table></div>
@@ -5035,6 +5041,7 @@ function renderCierres(){
  const general=resumenCierreGeneral(fecha);
  resumen.innerHTML=(usuarios.map(u=>{const r=resumenCierreUsuario(fecha,u);return `<tr><td>${esc(u)}</td><td>${r.numVentas}</td><td>${money(r.ventas)}</td><td class="cierre-egreso">${money(r.gastosOperativos)}</td><td>${money(r.ventasNetas)}</td><td>${money(redondeoCierre(r.efectivoVentas+r.abonosIniciales+r.abonosPosterioresEfectivo))}</td><td>${money(r.transferencias)}</td><td>${money(r.chequesRecibidos)}</td><td>${money(r.ventasCredito)}</td><td class="cierre-abono">${money(r.abonosCredito)}</td><td><b>${money(r.efectivoEsperado)}</b></td></tr>`}).join('')||'<tr><td colspan="11" class="empty">No hay ventas ni abonos registrados hoy</td></tr>')+`<tr style="background:#eaf3ff;font-weight:800"><td>TOTAL GENERAL</td><td>${general.numVentas}</td><td>${money(general.ventas)}</td><td class="cierre-egreso">${money(general.gastosOperativos)}</td><td>${money(general.ventasNetas)}</td><td>${money(redondeoCierre(general.efectivoVentas+general.abonosIniciales+general.abonosPosterioresEfectivo))}</td><td>${money(general.transferencias)}</td><td>${money(general.chequesRecibidos)}</td><td>${money(general.ventasCredito)}</td><td class="cierre-abono">${money(general.abonosCredito)}</td><td>${money(general.efectivoEsperado)}</td></tr>`;
  previewCierreDia();
+ window.gmcRenderStockCierreAdmin?.();
  gmcRenderHistorialCierres15();
 }
 function gmcRenderHistorialCierres15(){
@@ -6048,6 +6055,34 @@ window.gmcMarcarVisitaRuta=async(clienteId,visitado)=>{
 };
 let gmcAsignacionesListas=false;
 let gmcAsignacionesUnsub=null;
+// Cierre diario administrativo: consulta visual de asignaciones ya sincronizadas, sin escrituras.
+window.gmcRenderStockCierreAdmin=()=>{
+ const panel=document.getElementById('gmcCierreStockAdminPanel'),tabla=document.getElementById('gmcCierreStockAdminFilas'),estado=document.getElementById('gmcCierreStockAdminEstado');
+ if(!panel||!tabla||!estado)return;
+ const auth=firebaseAuthGMC.currentUser;
+ const autorizado=adminAutenticado&&firebaseRolGMC==='admin'&&!!auth&&!document.body.classList.contains('sesion-bloqueada')&&document.getElementById('cierres')?.classList.contains('active');
+ if(!autorizado){panel.style.display='none';tabla.innerHTML='';estado.textContent='';return;}
+ panel.style.display='';
+ if(!navigator.onLine||gmcMasterSesion!==auth.uid||!gmcAsignacionesListas){
+  estado.textContent='Esperando asignaciones actualizadas de Firestore.';
+  tabla.innerHTML='<tr><td colspan="6" class="empty">Sin datos confirmados para mostrar.</td></tr>';return;
+ }
+ const fecha=fechaSistemaCierre();
+ const registros=(db.stockUsuarios||[]).filter(a=>a.estado==='abierta'||(a.estado==='cerrada'&&a.fechaCierre===fecha));
+ const usuarios=new Map(cargarUsuarios().map(u=>[String(u.id),u.usuario]));
+ const productos=new Map((db.productos||[]).map(p=>[String(p.id),p.nombre]));
+ const grupos=new Map();
+ for(const a of registros){
+  const clave=JSON.stringify([String(a.usuarioId||''),String(a.productoId||'')]);
+  if(!grupos.has(clave))grupos.set(clave,{usuario:usuarios.get(String(a.usuarioId))||a.usuario||a.usuarioId||'No registrado',producto:productos.get(String(a.productoId))||a.nombre||a.productoId||'No registrado',lineas:[]});
+  grupos.get(clave).lineas.push(a);
+ }
+ const filas=[...grupos.values()].sort((a,b)=>String(a.usuario).localeCompare(String(b.usuario),'es')||String(a.producto).localeCompare(String(b.producto),'es'));
+ const formato=new Intl.NumberFormat('es-EC',{maximumFractionDigits:6});
+ const numeros=r=>`<td class="right">${formato.format(r.entregado)}</td><td class="right">${formato.format(r.vendido)}</td><td class="right"><b>${formato.format(r.pendiente)}</b></td><td class="right">${formato.format(r.devuelto)}</td>`;
+ estado.textContent='Fecha: '+fecha+' · '+new Set(registros.map(a=>a.usuarioId)).size+' usuario(s) con asignaciones · '+registros.length+' asignación(es).';
+ tabla.innerHTML=filas.length?filas.map(f=>`<tr><td>${esc(f.usuario)}</td><td>${esc(f.producto)}</td>${numeros(resumenLoteAsignacion(f.lineas))}</tr>`).join('')+`<tr style="background:#eaf3ff;font-weight:800"><td colspan="2">TOTAL GENERAL</td>${numeros(resumenLoteAsignacion(registros))}</tr>`:'<tr><td colspan="6" class="empty">Sin asignaciones abiertas ni cerradas hoy.</td></tr>';
+};
 let gmcMovimientoEnCurso=false;
 // ETAPA 5-6: cada UID conserva las ventas pendientes; abonos separados con ID idempotente.
 let gmcVentasUnsub=null;
