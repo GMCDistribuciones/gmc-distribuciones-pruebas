@@ -318,6 +318,7 @@
   <main>
     <div class="topbar">
       <div><h2 id="pageTitle">Gestión completa de mi negocio</h2></div>
+      <button type="button" id="gmcCerrarSistema" class="btn btn-light no-print" style="display:none" onclick="gmcSolicitarSalidaFirebase()">Cerrar sistema</button>
     </div>
 
 
@@ -1148,7 +1149,7 @@ function cargarUsuarios(){try{const a=JSON.parse(localStorage.getItem(USERS_KEY)
 function almacenarUsuarios(a){localStorage.setItem(USERS_KEY,JSON.stringify(a));renderUsuarios()}
 function permisosDeUsuario(){return usuarioActual?.modulos||[]}
 function puedeEntrarModulo(id){return id!=='dashboard'&&(!usuarioActual||permisosDeUsuario().includes(id))}
-function actualizarSesionUI(){const b=document.getElementById('usuarioSesionBtn');if(b)b.textContent=usuarioActual?'👤 '+usuarioActual.usuario+' · Salir':'👤 Ingresar usuario';const nav=document.getElementById('misModulosNav');if(nav)nav.style.display=usuarioActual?'':'none';const navAdmin=document.getElementById('navAdministrador');if(navAdmin)navAdmin.style.display=usuarioActual&&!adminAutenticado?'none':'';const panel=document.getElementById('modulosUsuario');if(panel)panel.innerHTML=usuarioActual?usuarioActual.modulos.filter(id=>PERMISOS_MODULOS.includes(id)).map(id=>`<div class="card quick" onclick="go('${id}')">${esc(NOMBRES_PERMISOS[id]||id)}</div>`).join('')+`<div class="card quick" onclick="go('miCierre')">🔒 Mi cierre de caja</div>${usuarioActual.modulos.some(p=>p==='ventas'||p==='clientes')?'<div class="card quick" data-seccion="gmcMovimientosCliente" onclick="go(this.dataset.seccion)">🧾 Mis ventas de hoy</div>':''}<div class="card quick" onclick="go('misCreditos')">💳 Mis créditos pendientes</div>${usuarioActual.modulos.some(p=>p==='ventas'||p==='clientes')?`<div class="card quick" onclick="go('rutas')">🗺️ Rutas</div><div class="card quick" onclick="go('rutasHistoricas')">📅 Historial de rutas</div>`:''}${usuarioActual.modulos.includes('ventas')?`<div class="card quick" onclick="go('misGastosOperativos')">💸 Mis gastos operativos</div>`:''}`:''}
+function actualizarSesionUI(){const salida=document.getElementById('gmcCerrarSistema');if(salida)salida.style.display=usuarioActual||adminAutenticado?'':'none';const b=document.getElementById('usuarioSesionBtn');if(b)b.textContent=usuarioActual?'👤 '+usuarioActual.usuario+' · Salir':'👤 Ingresar usuario';const nav=document.getElementById('misModulosNav');if(nav)nav.style.display=usuarioActual?'':'none';const navAdmin=document.getElementById('navAdministrador');if(navAdmin)navAdmin.style.display=usuarioActual&&!adminAutenticado?'none':'';const panel=document.getElementById('modulosUsuario');if(panel)panel.innerHTML=usuarioActual?usuarioActual.modulos.filter(id=>PERMISOS_MODULOS.includes(id)).map(id=>`<div class="card quick" onclick="go('${id}')">${esc(NOMBRES_PERMISOS[id]||id)}</div>`).join('')+`<div class="card quick" onclick="go('miCierre')">🔒 Mi cierre de caja</div>${usuarioActual.modulos.some(p=>p==='ventas'||p==='clientes')?'<div class="card quick" data-seccion="gmcMovimientosCliente" onclick="go(this.dataset.seccion)">🧾 Mis ventas de hoy</div>':''}<div class="card quick" onclick="go('misCreditos')">💳 Mis créditos pendientes</div>${usuarioActual.modulos.some(p=>p==='ventas'||p==='clientes')?`<div class="card quick" onclick="go('rutas')">🗺️ Rutas</div><div class="card quick" onclick="go('rutasHistoricas')">📅 Historial de rutas</div>`:''}${usuarioActual.modulos.includes('ventas')?`<div class="card quick" onclick="go('misGastosOperativos')">💸 Mis gastos operativos</div>`:''}`:''}
 function accionSesionUsuario(){if(usuarioActual||adminAutenticado){bloquearAplicativo()}else abrirLoginUsuario()}
 function abrirLoginUsuario(){openModal('Ingreso de usuario al Control de Negocio y Gestión integral GMC DISTRIBUCIONES',`<p class="note">Ingrese sus credenciales asignadas por el administrador.</p><div class="row"><div class="c6"><label>Usuario</label><input id="loginUsuario" autocomplete="username"></div><div class="c6"><label>Contraseña</label><input id="loginClave" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')verificarLoginUsuario()"></div></div><button class="btn btn-primary" style="margin-top:12px" onclick="verificarLoginUsuario()">Ingresar</button> <button class="btn btn-light" style="margin-top:12px" onclick="abrirAccesoAdmin()">Ingresar como administrador</button>`);document.getElementById('loginUsuario').focus()}
 async function verificarLoginUsuario(){const nombre=loginUsuario.value.trim(),clave=loginClave.value;const u=cargarUsuarios().find(x=>x.usuario.toLocaleLowerCase('es')===nombre.toLocaleLowerCase('es')&&x.activo);if(!u||await hashClaveAdmin(clave,u.sal)!==u.hash)return alert('Usuario o contraseña incorrectos, o usuario inactivo');usuarioActual={id:u.id,usuario:u.usuario,modulos:[...u.modulos]};adminAutenticado=false;document.body.classList.remove('sesion-bloqueada');cerrarModal();actualizarSesionUI();go('misModulos')}
@@ -1301,6 +1302,7 @@ function go(id){
   document.getElementById('pageTitle').textContent=(id==='misModulos'?'👤 Mis módulos':id==='rutasHistoricas'?'📅 Historial de rutas':id==='miCierre'?'🔒 Mi cierre de caja':id==='misCreditos'?'💳 Mis créditos pendientes':id==='gmcMovimientosCliente'?'🧾 Mis ventas de hoy':id==='misGastosOperativos'?'💸 Mis gastos operativos':TITULOS_ADMIN[id])||document.querySelector(`[data-sec="${id}"]`)?.textContent.trim()||'Control Negocio';
   // Optimización Firestore: cargar consultas administrativas solo al entrar en su módulo.
   window.gmcOptimizarConsultaModulo?.(id);
+  window.gmcGuardarModuloSesion?.(id);
   renderAll();
 }
 
@@ -5460,8 +5462,8 @@ openModal('Preparando acceso Firebase','<p class="note">Conectando Firebase Auth
 // GMC DISTRIBUCIONES - Etapa 2: Firebase Authentication + perfiles/roles en Firestore.
 // La facturación, inventario, abonos y cajas continúan aislados en localStorage de PRUEBAS.
 import {initializeApp, getApps, getApp} from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-app.js';
-import {getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged, EmailAuthProvider, reauthenticateWithCredential, updatePassword, sendPasswordResetEmail} from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-auth.js';
-import {getFirestore, doc, getDoc, getDocFromServer, getDocsFromServer, collection, query, where, or, orderBy, documentId, limit, startAfter, onSnapshot, setDoc, updateDoc, deleteDoc, runTransaction, serverTimestamp, writeBatch} from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-firestore.js';
+import {getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged, setPersistence, browserLocalPersistence, EmailAuthProvider, reauthenticateWithCredential, updatePassword, sendPasswordResetEmail} from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-auth.js';
+import {getFirestore, doc, getDoc, getDocFromServer, getDocsFromServer, collection, query, where, or, orderBy, documentId, limit, startAfter, onSnapshot, setDoc, updateDoc, deleteDoc, runTransaction, serverTimestamp, writeBatch, waitForPendingWrites} from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-firestore.js';
 import {getFunctions,httpsCallable} from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-functions.js';
 const configFirebaseGMC = {
   apiKey:'AIzaSyBtj-y2p3qAYWknIX6J5aK6DAzkD9bOc1s',
@@ -5482,6 +5484,27 @@ let stopPerfilesGMC=null;
 let stopPerfilActualGMC=null;
 let inicioPendienteGMC=false;
 let gmcEfectuandoSalida=false;
+// GMC: persistencia de Authentication, sin guardar contraseñas ni conceder permisos locales.
+let gmcSesionUid='',gmcArranqueSesionListo=false,gmcRevisandoSalida=false;
+const gmcModuloSesionClave=id=>'gmc_modulo_sesion_v1_'+id;
+window.gmcGuardarModuloSesion=id=>{
+ if(!gmcSesionUid||firebaseAuthGMC.currentUser?.uid!==gmcSesionUid)return;
+ try{sessionStorage.setItem(gmcModuloSesionClave(gmcSesionUid),id==='analisis'?'administrador':id);}catch{}
+};
+function gmcModuloSesionRestaurado(user,perfil){
+ const inicio=perfil.rol==='admin'?'administrador':'misModulos';
+ let id='';try{id=sessionStorage.getItem(gmcModuloSesionClave(user.uid))||'';}catch{}
+ if(!id||id==='analisis'||!document.getElementById(id)?.classList.contains('section'))return inicio;
+ if(perfil.rol==='admin')return id==='administrador'||MODULOS_ADMIN.has(id)||['ventas','clientes','rutas'].includes(id)?id:inicio;
+ const permisos=Array.isArray(perfil.modulos)?perfil.modulos:[];
+ if(['misModulos','miCierre','misCreditos'].includes(id))return id;
+ if(id==='misGastosOperativos')return permisos.includes('ventas')?id:inicio;
+ if(['rutas','rutasHistoricas','gmcMovimientosCliente'].includes(id))return permisos.some(p=>p==='ventas'||p==='clientes')?id:inicio;
+ if(['administrador','dashboard','usuarios','respaldoConfig'].includes(id))return inicio;
+ return PERMISOS_MODULOS.includes(id)&&permisos.includes(id)?id:inicio;
+}
+function gmcPerfilSesionValido(user,perfil){return !!user&&!!perfil&&perfil.uid===user.uid&&perfil.activo===true&&['admin','vendedor'].includes(perfil.rol);}
+
 
 // GMC Análisis privado V1. Verificación de credenciales por Cloud Function.
 // No se almacena ninguna credencial ni autorización en localStorage/sessionStorage.
@@ -5587,6 +5610,13 @@ function modalEntradaFirebaseGMC(tipo='usuario'){
   document.getElementById('fbLoginEmail')?.focus();
 }
 function bloquearFirebaseGMC(tipo='usuario'){
+  // Una revocación real nunca se bloquea por operaciones pendientes.
+  if(gmcSesionUid){
+    if(gmcVentaRutaActiva)gmcCerrarVentaDesdeRuta(true);
+    ventaRapidaLineas=[];ventaRapidaSeleccion=-1;ventaClienteActivo=null;ventaClienteNombreActivo='';ventaPvpActivo=1;
+    tempAsignacionLineas=[];tempAsignacionUsuarioId='';tempLineas=[];
+  }
+  gmcSesionUid='';
   window.gmcAnalisisBloquear?.();
   gmcDetenerMaestrosFirebase();
   if(stopPerfilesGMC){stopPerfilesGMC();stopPerfilesGMC=null;}
@@ -5624,8 +5654,8 @@ window.gmcRegistrarAdministradorFirebase=async()=>{
   }catch(error){alert(mensajeFirebaseGMC(error));}
   finally{inicioPendienteGMC=false;}
 };
-async function establecerUsuarioFirebaseGMC(user,perfil,claveIngresada=''){
-  if(!perfil||perfil.uid!==user.uid||perfil.activo!==true||!['admin','vendedor'].includes(perfil.rol))throw Error('Esta cuenta no tiene un perfil autorizado y activo en Firestore.');
+async function establecerUsuarioFirebaseGMC(user,perfil,claveIngresada='',restaurando=false){
+  if(!gmcPerfilSesionValido(user,perfil)||firebaseAuthGMC.currentUser?.uid!==user.uid)throw Error('Esta cuenta no tiene un perfil autorizado y activo en Firestore.');
   firebaseRolGMC=perfil.rol;
   window.gmcUidAdminReceptorCaja=perfil.rol==='admin'?user.uid:null; // Identifica abonos cobrados por administrador.
   if(perfil.rol==='admin'){
@@ -5645,8 +5675,12 @@ async function establecerUsuarioFirebaseGMC(user,perfil,claveIngresada=''){
     usuarioActual={id:user.uid,usuario:perfil.usuario||user.email,modulos:(perfil.modulos||[]).filter(m=>PERMISOS_MODULOS.includes(m))};
     localStorage.setItem(USERS_KEY,JSON.stringify([{id:user.uid,usuario:usuarioActual.usuario,nivel:perfil.nivel||'ventas',modulos:usuarioActual.modulos,activo:true,correo:user.email}]));
   }
+  if(firebaseAuthGMC.currentUser?.uid!==user.uid)throw Error('La sesión cambió durante la identificación.');
+  gmcSesionUid=user.uid;
   if(stopPerfilActualGMC){stopPerfilActualGMC();stopPerfilActualGMC=null;}
-  stopPerfilActualGMC=onSnapshot(doc(firestoreGMC,'perfiles',user.uid),instantanea=>{
+  stopPerfilActualGMC=onSnapshot(doc(firestoreGMC,'perfiles',user.uid),{includeMetadataChanges:true},instantanea=>{
+    if(gmcSesionUid!==user.uid||firebaseAuthGMC.currentUser?.uid!==user.uid)return;
+    if(instantanea.metadata?.fromCache)return; // El perfil ya fue confirmado en el servidor.
     const actual=instantanea.exists()?instantanea.data():null;
     if(!actual||actual.uid!==user.uid||actual.activo!==true||actual.rol!==perfil.rol){window.bloquearAplicativo();return;}
     if(actual.rol==='vendedor'&&usuarioActual){
@@ -5654,9 +5688,9 @@ async function establecerUsuarioFirebaseGMC(user,perfil,claveIngresada=''){
       usuarioActual.modulos=Array.isArray(actual.modulos)?actual.modulos.filter(m=>PERMISOS_MODULOS.includes(m)):[];
       actualizarSesionUI();
     }
-  },err=>{console.warn('No se pudo seguir el permiso de la sesión:',err);window.bloquearAplicativo();});
+  },err=>{console.warn('No se pudo seguir el permiso de la sesión:',err);if(gmcSesionUid===user.uid&&firebaseAuthGMC.currentUser?.uid===user.uid)window.bloquearAplicativo();});
   document.body.classList.remove('sesion-bloqueada');cerrarModal();actualizarSesionUI();
-  const pagina=perfil.rol==='admin'?(destinoAdmin||'administrador'):'misModulos';destinoAdmin='administrador';go(pagina);gmcSuscribirMaestrosFirebase(user.uid);
+  const pagina=restaurando?gmcModuloSesionRestaurado(user,perfil):perfil.rol==='admin'?(destinoAdmin||'administrador'):'misModulos';destinoAdmin='administrador';go(pagina);gmcSuscribirMaestrosFirebase(user.uid);
 }
 window.gmcIngresarFirebase=async(tipo='usuario')=>{
   if(inicioPendienteGMC)return;
@@ -5665,27 +5699,83 @@ window.gmcIngresarFirebase=async(tipo='usuario')=>{
   if(!email||!clave)return alert('Ingrese el correo electrónico y la contraseña de Firebase.');
   inicioPendienteGMC=true;
   try{
+    await setPersistence(firebaseAuthGMC,browserLocalPersistence);
     const resultado=await signInWithEmailAndPassword(firebaseAuthGMC,email,clave);
-    const perfilSnap=await getDoc(doc(firestoreGMC,'perfiles',resultado.user.uid));
+    const perfilSnap=await getDocFromServer(doc(firestoreGMC,'perfiles',resultado.user.uid));
     const perfil=perfilSnap.exists()?perfilSnap.data():null;
     if(!perfil||perfil.rol!==(tipo==='admin'?'admin':'vendedor')){
       await signOut(firebaseAuthGMC);
       return alert('Cuenta sin acceso autorizado para este tipo de usuario. Compruebe su perfil y las reglas de Firestore.');
     }
     await establecerUsuarioFirebaseGMC(resultado.user,perfil,clave);
-  }catch(err){alert(mensajeFirebaseGMC(err));try{await signOut(firebaseAuthGMC)}catch{};}
+  }catch(err){alert(mensajeFirebaseGMC(err));try{await signOut(firebaseAuthGMC)}catch{};bloquearFirebaseGMC(tipo);}
   finally{inicioPendienteGMC=false;}
 };
+// Salida forzada por seguridad: se mantiene separada de la salida voluntaria.
 window.bloquearAplicativo=async()=>{
   if(gmcEfectuandoSalida)return;
-  window.gmcAnalisisBloquear?.();
   gmcEfectuandoSalida=true;
+  const id=gmcSesionUid||firebaseAuthGMC.currentUser?.uid;
+  document.body.classList.add('sesion-bloqueada');
+  try{if(id)sessionStorage.removeItem(gmcModuloSesionClave(id));}catch{}
   try{await signOut(firebaseAuthGMC);}catch(e){console.warn('No se pudo cerrar Firebase:',e)}
-  gmcEfectuandoSalida=false;
-  bloquearFirebaseGMC();
+  finally{gmcEfectuandoSalida=false;bloquearFirebaseGMC();}
 };
-window.cerrarSesionAdmin=()=>window.bloquearAplicativo();
-window.accionSesionUsuario=()=>window.bloquearAplicativo();
+// Los diarios de operaciones existentes no se borran ni se interpretan como deudas de clientes.
+function gmcMotivosSalidaPendiente(){
+ const motivos=[];
+ const claves=[
+  [gmcClavePendienteVenta,'Venta'],[gmcClavePendienteAbono,'Abono de factura'],
+  [gmcClaveAbonoApertura,'Abono o apertura de deuda anterior'],[gmcClaveCierrePendiente,'Cierre de caja'],
+  [gmcClavePendienteGasto,'Gasto operativo'],[gmcReasignacionClave,'Reasignación de cobro'],
+  [gmcCorrecClave,'Corrección de venta o forma de pago'],[gmcHistAbonosClave,'Corrección de abono'],
+  [gmcProvPendienteClave,'Proveedor'],[gmcBancoPendienteClave,'Operación bancaria'],
+  [gmcTraspasoClave,'Traspaso bancario'],[gmcCompraPendienteClave,'Compra']
+ ];
+ // No confundir un diario corrupto con ausencia de operación.
+ for(const [clave,nombre] of claves){
+  try{const valor=localStorage.getItem(clave());if(valor!==null&&valor!=='null')motivos.push(nombre+' pendiente de comprobar');}
+  catch{motivos.push('No se pudo comprobar '+nombre);}
+ }
+ if(gmcVentaEnCurso||gmcAbonoEnCurso||gmcAperturaEscribiendo||gmcCierreEnCurso||gmcPreparandoCierrePago||gmcGastoEnCurso||gmcMovimientoEnCurso||gmcReasignacionEnCurso||gmcCorreccionVentaEnCurso||gmcHistAbonosEscribiendo||gmcProvOcupado||gmcBancoOcupado||gmcCompraOcupada||gmcMetasOcupado||gmcCfg13Escribiendo||gmcOrdenGuardando||gmcVisitaEscribiendo.size||gmc16Procesando||inicioPendienteGMC)motivos.push('Operación en curso');
+ if(ventaRapidaLineas.length)motivos.push('Venta en preparación: finalícela o cancélala');
+ if(tempAsignacionLineas.length)motivos.push('Asignación en preparación: finalícela o cancélala');
+ return motivos;
+}
+function gmcAdvertirSalida(motivos){alert('No puede cerrar el sistema todavía.\n\n'+motivos.join('\n')+'\n\nCompruebe, finalice o cancele correctamente las operaciones pendientes antes de cerrar sesión.');}
+function gmcEsperarEscriturasSalida(){
+ let timer;
+ return Promise.race([waitForPendingWrites(firestoreGMC),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Hay escrituras sin confirmar o no se pudo verificar la conexión.')),10000);})]).finally(()=>clearTimeout(timer));
+}
+window.gmcSolicitarSalidaFirebase=async()=>{
+ if(gmcRevisandoSalida||gmcEfectuandoSalida||!gmcSesionUid||firebaseAuthGMC.currentUser?.uid!==gmcSesionUid)return;
+ const id=gmcSesionUid,rol=firebaseRolGMC,app=document.querySelector('.app');
+ let motivos=gmcMotivosSalidaPendiente();if(motivos.length)return gmcAdvertirSalida(motivos);
+ if(!navigator.onLine)return gmcAdvertirSalida(['Sin conexión: no se puede comprobar si hay operaciones pendientes en Firestore.']);
+ if(!confirm('¿Cerrar sistema? Para ingresar nuevamente deberá escribir sus credenciales.'))return;
+ gmcRevisandoSalida=true;const inertAnterior=app.inert;app.inert=true;
+ try{
+  // Esperar escrituras del SDK y consultar los procesos de cierre registrados en servidor.
+  await gmcEsperarEscriturasSalida();
+  const puedeConsultar=rol==='admin'||(rol==='vendedor'&&usuarioActual?.modulos.includes('ventas'));
+  if(puedeConsultar){
+   const origen=query(collection(firestoreGMC,'procesosCierre'),where(rol==='admin'?'operadorId':'usuarioId','==',id));
+   const snap=await getDocsFromServer(origen);
+   if(snap.metadata.fromCache||snap.metadata.hasPendingWrites)throw Error('El servidor no confirmó los procesos de cierre.');
+   if(snap.docs.some(d=>d.data().estado==='procesando'))return gmcAdvertirSalida(['Cierre de caja en proceso en Firestore. Compruebe y termine el mismo cierre.']);
+  }
+  if(gmcSesionUid!==id||firebaseAuthGMC.currentUser?.uid!==id||firebaseRolGMC!==rol||gmcEfectuandoSalida)return;
+  motivos=gmcMotivosSalidaPendiente();if(motivos.length)return gmcAdvertirSalida(motivos);
+  gmcEfectuandoSalida=true;
+  try{await signOut(firebaseAuthGMC);}
+  finally{gmcEfectuandoSalida=false;}
+  try{sessionStorage.removeItem(gmcModuloSesionClave(id));}catch{}
+  bloquearFirebaseGMC(rol==='admin'?'admin':'usuario');
+ }catch(e){gmcAdvertirSalida([e.message||'No se pudo verificar o cerrar la sesión de Firebase.']);}
+ finally{gmcRevisandoSalida=false;app.inert=inertAnterior;}
+};
+window.cerrarSesionAdmin=()=>window.gmcSolicitarSalidaFirebase();
+window.accionSesionUsuario=()=>window.gmcSolicitarSalidaFirebase();
 // Usuarios del sistema: sus contraseñas pertenecen a Firebase, nunca a documentos Firestore.
 window.modalUsuario=(id='')=>{
   if(!adminAutenticado||firebaseRolGMC!=='admin')return window.abrirAccesoAdmin();
@@ -5763,13 +5853,13 @@ window.guardarEdicionAdministrador=async()=>{
     edicionAdministradorIdentificada=false;cerrarModal();renderUsuarios();alert('Administrador actualizado en Firebase.');
   }catch(e){alert(mensajeFirebaseGMC(e));}
 };
-// En cada apertura se exige elegir e identificar al usuario; no se reabre
-// automáticamente la última sesión de Firebase (administrador o vendedor).
-// Si Firebase cierra inesperadamente una sesión activa, se vuelve al acceso.
+// Reacción a la expiración, salida en otra pestaña o cambio de identidad de Firebase.
 onAuthStateChanged(firebaseAuthGMC,user=>{
   window.gmcAnalisisValidarSesion?.(user?.uid);
-  if(gmcEfectuandoSalida||inicioPendienteGMC)return;
-  if(!user&&!document.body.classList.contains('sesion-bloqueada'))bloquearFirebaseGMC();
+  if(!gmcArranqueSesionListo||gmcEfectuandoSalida||inicioPendienteGMC)return;
+  if(!user){if(gmcSesionUid||!document.body.classList.contains('sesion-bloqueada'))bloquearFirebaseGMC();return;}
+  if(gmcSesionUid&&gmcSesionUid!==user.uid)bloquearFirebaseGMC();
+  if(!gmcSesionUid)void gmcRestaurarSesionFirebase();
 });
 // GMC ETAPA 13: Configuración general compartida. Sin cambios en otros módulos.
 const gmcCfg13Ref=()=>doc(firestoreGMC,'configuracion','principal');
@@ -7939,15 +8029,37 @@ window.gmcDescartarCierreFirebase=async()=>{
 
 // ETAPA 5: ventas y sus descuentos de stock; ETAPA 6: abonos y saldos centrales.
 // Etapa 7: cierres y retorno de sobrantes centralizados; compras, gastos operativos, devoluciones y Caja Bancos siguen locales.
-// Esperar la restauración inicial de Authentication antes de mostrar el ingreso:
-// evita que una sesión previa de administrador salte el selector de usuario.
-firebaseAuthGMC.authStateReady().then(async()=>{
-  if(firebaseAuthGMC.currentUser)await signOut(firebaseAuthGMC);
-  bloquearFirebaseGMC();
-}).catch(error=>{
-  console.warn('No se pudo comprobar la sesión inicial de Firebase:',error);
-  bloquearFirebaseGMC();
-});
+// Recuperar la sesión real de Authentication y verificar el perfil desde el servidor.
+// La última pantalla es una preferencia de navegación, no una credencial.
+function gmcMostrarReintentoSesion(){
+ document.body.classList.add('sesion-bloqueada');
+ openModal('Comprobar sesión de Firebase','<p class="note">No fue posible verificar su sesión con el servidor. No se ha cerrado la sesión guardada. Compruebe su conexión e intente nuevamente.</p><button type="button" class="btn btn-primary" onclick="gmcRestaurarSesionFirebase()">Reintentar conexión</button><button type="button" class="btn btn-light" onclick="gmcSalirSesionSinValidar()">Cerrar sistema</button>');
+}
+// No permitir salida voluntaria sin poder verificar la identidad y los pendientes.
+window.gmcSalirSesionSinValidar=()=>gmcAdvertirSalida(['Primero restablezca la conexión y compruebe su sesión.']);
+async function gmcRestaurarSesionFirebase(){
+ if(inicioPendienteGMC||gmcEfectuandoSalida)return;
+ inicioPendienteGMC=true;
+ try{
+  await firebaseAuthGMC.authStateReady();
+  const user=firebaseAuthGMC.currentUser;
+  if(!user){bloquearFirebaseGMC();return;}
+  const snap=await getDocFromServer(doc(firestoreGMC,'perfiles',user.uid));
+  if(firebaseAuthGMC.currentUser?.uid!==user.uid)throw Error('La sesión cambió durante la comprobación.');
+  if(snap.metadata?.fromCache||snap.metadata?.hasPendingWrites)throw Error('Perfil sin confirmar.');
+  const perfil=snap.exists()?snap.data():null;
+  if(!gmcPerfilSesionValido(user,perfil)){await window.bloquearAplicativo();return;}
+  await establecerUsuarioFirebaseGMC(user,perfil,'',true);
+ }catch(error){
+  console.warn('No se pudo recuperar la sesión de Firebase:',error);
+  if(['permission-denied','unauthenticated','auth/user-disabled','auth/user-token-expired','auth/invalid-user-token'].includes(error?.code)){await window.bloquearAplicativo();return;}
+  if(gmcSesionUid||!document.body.classList.contains('sesion-bloqueada'))bloquearFirebaseGMC();
+  gmcMostrarReintentoSesion();
+ }finally{inicioPendienteGMC=false;gmcArranqueSesionListo=true;}
+}
+window.gmcRestaurarSesionFirebase=gmcRestaurarSesionFirebase;
+// Ejecutar después de inicializar todas las declaraciones de este módulo.
+queueMicrotask(()=>{void gmcRestaurarSesionFirebase();});
 
 
 // GMC DISTRIBUCIONES — ETAPA 9. Solo Caja Bancos y sus registros vinculados.
