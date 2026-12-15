@@ -903,7 +903,7 @@
 
     <section id="analisis" class="section">
       <div class="card">
-        <div class="actions" style="justify-content:space-between;align-items:center"><h3>📊 Análisis de operaciones</h3><button type="button" class="btn btn-light no-print" id="gmcAnalisisCambiarBoton" style="display:none" onclick="gmcAnalisisCambiar()">🔐 Cambiar clave privada</button></div>
+        <div class="actions" style="justify-content:space-between;align-items:center"><h3>📊 Análisis de operaciones</h3><button type="button" class="btn btn-light no-print" id="gmcAnalisisCambiarBoton" style="display:none" onclick="gmcAnalisisCambiar()">🔐 Cambiar PIN privado</button></div>
         <p class="muted" style="font-size:12px;margin:0 0 12px">Reportes elaborados con los registros existentes de ventas, rutas de clientes, vendedores, compras y gastos.</p>
         <div class="toolbar">
           <div><label>Desde</label><input type="date" id="dashDesde"></div>
@@ -5618,41 +5618,34 @@ document.addEventListener('visibilitychange',gmcAnalisisExpirar);
 window.addEventListener('pagehide',()=>{if(gmcAnalisisSesion||document.getElementById('gmcAnalisisFormulario'))window.gmcAnalisisBloquear();});
 window.addEventListener('pageshow',e=>{if(e.persisted&&gmcAnalisisEsAdmin()&&!document.querySelector('.section.active'))go('administrador');});
 window.addEventListener('focus',gmcAnalisisExpirar);
-function gmcAnalisisCampos(prefijo,nuevos=false,longitudPin=4,soloPin=false){return `${soloPin?'':`<div class="c6"><label for="${prefijo}Cedula">${nuevos?'Nueva cédula':'Número de cédula'}</label><input id="${prefijo}Cedula" type="password" inputmode="numeric" maxlength="10" pattern="[0-9]{10}" required autocomplete="off"></div>
- <div class="c6"><label for="${prefijo}Clave">${nuevos?'Nueva contraseña privada':'Contraseña privada'}</label><input id="${prefijo}Clave" type="password" minlength="12" maxlength="128" required autocomplete="${nuevos?'new-password':'off'}"></div>`}
- <div class="c6"><label for="${prefijo}Pin">${nuevos?'Nuevo PIN de 4 dígitos':'PIN de '+longitudPin+' dígitos'}</label><input id="${prefijo}Pin" type="password" inputmode="numeric" maxlength="${longitudPin}" pattern="[0-9]{${longitudPin}}" required autocomplete="off"></div>
- ${nuevos?`${soloPin?'':`<div class="c6"><label for="${prefijo}ConfirmarClave">Repita nueva contraseña</label><input id="${prefijo}ConfirmarClave" type="password" minlength="12" maxlength="128" required autocomplete="new-password"></div>`}<div class="c6"><label for="${prefijo}ConfirmarPin">Repita nuevo PIN</label><input id="${prefijo}ConfirmarPin" type="password" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" required autocomplete="off"></div>`:''}`;}
-function gmcAnalisisLeer(prefijo){return {cedula:document.getElementById(prefijo+'Cedula').value,clave:document.getElementById(prefijo+'Clave').value,pin:document.getElementById(prefijo+'Pin').value};}
+function gmcAnalisisCampos(prefijo,nuevos=false,soloPin=false){return `${soloPin?'':`<div class="c6"><label for="${prefijo}Cedula">${nuevos?'Nueva cédula':'Número de cédula'}</label><input id="${prefijo}Cedula" type="password" inputmode="numeric" maxlength="10" pattern="[0-9]{10}" required autocomplete="off"></div>`}
+ <div class="c6"><label for="${prefijo}Pin">${nuevos?'Nuevo PIN de 4 dígitos':'PIN de 4 dígitos'}</label><input id="${prefijo}Pin" type="password" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" required autocomplete="off"></div>
+ ${nuevos?`<div class="c6"><label for="${prefijo}ConfirmarPin">Repita nuevo PIN</label><input id="${prefijo}ConfirmarPin" type="password" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" required autocomplete="off"></div>`:''}`;}
+function gmcAnalisisLeer(prefijo){return {cedula:document.getElementById(prefijo+'Cedula').value,pin:document.getElementById(prefijo+'Pin').value};}
 function gmcAnalisisDialogo(cambio,soloPin=cambio){
  if(!gmcAnalisisEsAdmin()||(cambio&&!window.gmcAnalisisAutorizado()))return;
  window.gmcAnalisisCancelarDialogo();
- const longitudActual=cambio?gmcAnalisisSesion.longitudPin:4;
- openModal(cambio?(soloPin?'Cambiar PIN privado de Análisis':'Cambiar credenciales privadas de Análisis'):'🔐 Acceso privado a Análisis',`<form id="gmcAnalisisFormulario"><p class="note">${cambio?(soloPin?'Ingrese sus tres credenciales actuales y el nuevo PIN de 4 dígitos. Su cédula y contraseña privada se conservan.':'Ingrese las tres credenciales actuales y las nuevas. No puede restablecerlas desde Usuarios y permisos.'):'Ingrese las tres credenciales privadas. La autorización se verifica en el servidor y dura hasta 10 minutos o hasta salir del módulo.'}</p><div class="row">${gmcAnalisisCampos('gmcAnalisisActual',false,longitudActual)}</div>${cambio?`<h4>${soloPin?'Nuevo PIN':'Nuevas credenciales'}</h4><div class="row">${gmcAnalisisCampos('gmcAnalisisNueva',true,4,soloPin)}</div>`:''}<p id="gmcAnalisisEstado" class="note" aria-live="polite"></p><div class="actions"><button class="btn btn-primary" type="submit">${cambio?(soloPin?'Guardar nuevo PIN':'Guardar credenciales'):'Verificar e ingresar'}</button><button class="btn btn-light" type="button" onclick="cerrarModal()">Cancelar</button><button class="btn btn-light" type="button" id="gmcAnalisisModoPin">${cambio?(soloPin?'Cambiar todas las credenciales':'Cambiar solo PIN'):'Usar PIN anterior de 6 dígitos'}</button></div></form>`);
+ openModal(cambio?(soloPin?'Cambiar PIN privado de Análisis':'Cambiar credenciales privadas de Análisis'):'🔐 Acceso privado a Análisis',`<form id="gmcAnalisisFormulario"><p class="note">${cambio?(soloPin?'Ingrese su cédula y PIN actuales y el nuevo PIN de 4 dígitos. Su cédula se conserva.':'Ingrese la cédula y PIN actuales y los nuevos. No puede restablecerlos desde Usuarios y permisos.'):'Ingrese su número de cédula y PIN de 4 dígitos. La autorización se verifica en el servidor y dura hasta 10 minutos o hasta salir del módulo.'}</p><div class="row">${gmcAnalisisCampos('gmcAnalisisActual')}</div>${cambio?`<h4>${soloPin?'Nuevo PIN':'Nuevas credenciales'}</h4><div class="row">${gmcAnalisisCampos('gmcAnalisisNueva',true,soloPin)}</div>`:''}<p id="gmcAnalisisEstado" class="note" aria-live="polite"></p><div class="actions"><button class="btn btn-primary" type="submit">${cambio?(soloPin?'Guardar nuevo PIN':'Guardar credenciales'):'Verificar e ingresar'}</button><button class="btn btn-light" type="button" onclick="cerrarModal()">Cancelar</button>${cambio?`<button class="btn btn-light" type="button" id="gmcAnalisisModoPin">${soloPin?'Cambiar todas las credenciales':'Cambiar solo PIN'}</button>`:''}</div></form>`);
  const form=document.getElementById('gmcAnalisisFormulario');const gen=++gmcAnalisisGeneracion;
- const modo=form.querySelector('#gmcAnalisisModoPin');
- modo.addEventListener('click',()=>{
+ form.querySelector('#gmcAnalisisModoPin')?.addEventListener('click',()=>{
   if(form.dataset.ocupado==='1'||gen!==gmcAnalisisGeneracion)return;
-  if(cambio){gmcAnalisisDialogo(true,!soloPin);return;}
-  const pin=document.getElementById('gmcAnalisisActualPin');const longitud=pin.maxLength===4?6:4;
-  pin.value='';pin.maxLength=longitud;pin.pattern='[0-9]{'+longitud+'}';
-  form.querySelector('label[for="gmcAnalisisActualPin"]').textContent='PIN de '+longitud+' dígitos';
-  modo.textContent=longitud===6?'Usar PIN de 4 dígitos':'Usar PIN anterior de 6 dígitos';pin.focus();
+  gmcAnalisisDialogo(true,!soloPin);
  });
  form.addEventListener('submit',async e=>{
   e.preventDefault();if(!gmcAnalisisEsAdmin()||gen!==gmcAnalisisGeneracion||form.dataset.ocupado==='1'||(cambio&&!window.gmcAnalisisAutorizado()))return;
   const estado=document.getElementById('gmcAnalisisEstado');const datos={accion:cambio?'cambiar':'verificar',actual:gmcAnalisisLeer('gmcAnalisisActual')};
-  if(cambio){datos.nueva=soloPin?{...datos.actual,pin:document.getElementById('gmcAnalisisNuevaPin').value}:gmcAnalisisLeer('gmcAnalisisNueva');if((!soloPin&&datos.nueva.clave!==document.getElementById('gmcAnalisisNuevaConfirmarClave').value)||datos.nueva.pin!==document.getElementById('gmcAnalisisNuevaConfirmarPin').value){estado.textContent='Las nuevas credenciales no coinciden.';return;}}
+  if(cambio){datos.nueva=soloPin?{...datos.actual,pin:document.getElementById('gmcAnalisisNuevaPin').value}:gmcAnalisisLeer('gmcAnalisisNueva');if(datos.nueva.pin!==document.getElementById('gmcAnalisisNuevaConfirmarPin').value){estado.textContent='Las nuevas credenciales no coinciden.';return;}}
   form.dataset.ocupado='1';form.querySelector('button[type="submit"]').disabled=true;estado.textContent='Verificando con el servidor…';
   form.querySelectorAll('input').forEach(x=>x.value='');
   try{
    const resultado=(await gmcAnalisisCallable(datos)).data;
    if(gen!==gmcAnalisisGeneracion||!form.isConnected||!document.getElementById('modal').classList.contains('show')||!gmcAnalisisEsAdmin()||(cambio&&!window.gmcAnalisisAutorizado()))return;
-   if(cambio){if(resultado?.estado!=='cambiado')throw Error('El servidor no confirmó el cambio.');cerrarModal();window.gmcAnalisisBloquear();go('administrador');alert(soloPin?'PIN privado cambiado. Su cédula y contraseña se conservan. Ingrese nuevamente con el PIN de 4 dígitos.':'Credenciales privadas cambiadas. Ingrese nuevamente a Análisis.');return;}
+   if(cambio){if(resultado?.estado!=='cambiado')throw Error('El servidor no confirmó el cambio.');cerrarModal();window.gmcAnalisisBloquear();go('administrador');alert(soloPin?'PIN privado cambiado. Su cédula se conserva. Ingrese nuevamente con el PIN de 4 dígitos.':'Credenciales privadas cambiadas. Ingrese nuevamente a Análisis.');return;}
    if(resultado?.estado!=='autorizado'||resultado.duracionMs!==600000)throw Error('El servidor no confirmó la autorización.');
-   cerrarModal();gmcAnalisisSesion={uid:firebaseAuthGMC.currentUser.uid,hasta:Date.now()+resultado.duracionMs,longitudPin:datos.actual.pin.length};
+   cerrarModal();gmcAnalisisSesion={uid:firebaseAuthGMC.currentUser.uid,hasta:Date.now()+resultado.duracionMs};
    clearTimeout(gmcAnalisisTimer);gmcAnalisisTimer=setTimeout(gmcAnalisisExpirar,resultado.duracionMs+10);
    go('analisis');document.getElementById('gmcAnalisisCambiarBoton').style.display='';
-  }catch(err){if(gen===gmcAnalisisGeneracion&&form.isConnected){const code=err?.code||'';estado.textContent=code==='functions/permission-denied'?'Credenciales privadas incorrectas o acceso no autorizado.':code==='functions/resource-exhausted'?'Acceso temporalmente bloqueado. Intente después de 15 minutos.':code==='functions/failed-precondition'?'Configuración privada no disponible. Si es el alta inicial, el propietario debe configurarla desde Terminal.':code==='functions/invalid-argument'?'Revise el formato de las credenciales: cédula de 10 dígitos, contraseña de 12 a 128 caracteres y PIN de 4 dígitos (6 solo para la credencial anterior); el nuevo PIN debe ser de 4 dígitos no trivial.':'No se pudo verificar con el servidor. No se concedió acceso.';}}
+  }catch(err){if(gen===gmcAnalisisGeneracion&&form.isConnected){const code=err?.code||'';estado.textContent=code==='functions/permission-denied'?'Cédula o PIN incorrectos, o acceso no autorizado.':code==='functions/resource-exhausted'?'Acceso temporalmente bloqueado. Intente después de 15 minutos.':code==='functions/failed-precondition'?'Configuración de cédula y PIN no disponible. El propietario debe completar la transición desde Terminal.':code==='functions/invalid-argument'?'Revise el formato: cédula de 10 dígitos y PIN de 4 dígitos. El nuevo PIN no debe ser trivial.':'No se pudo verificar con el servidor. No se concedió acceso.';}}
   finally{if(form.isConnected){form.dataset.ocupado='0';form.querySelector('button[type="submit"]').disabled=false;}}
  });
  document.getElementById('gmcAnalisisActualCedula').focus();
