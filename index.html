@@ -989,7 +989,7 @@
       </div>
       <div class="card" style="margin-top:14px">
         <h3>Resumen de ventas de hoy por usuario</h3>
-        <div class="table-wrap"><table><thead><tr><th>Usuario</th><th>Ventas</th><th>Total vendido</th><th class="cierre-egreso">Gastos operativos</th><th>Ventas netas</th><th>Ventas efectivo</th><th>Transferencias</th><th>Cheques recibidos</th><th>Ventas crédito</th><th class="cierre-abono">Abonos de crédito</th><th>Efectivo total recibido</th></tr></thead><tbody id="tbResumenUsuariosCierre"></tbody></table></div>
+        <div class="table-wrap"><table><thead><tr><th>Usuario</th><th>Ventas</th><th>Total vendido menos retenciones</th><th class="cierre-egreso">Gastos operativos</th><th>Ventas netas</th><th>Ventas efectivo</th><th>Transferencias</th><th>Cheques recibidos</th><th>Ventas crédito</th><th class="cierre-abono">Abonos de crédito</th><th>Efectivo total recibido</th></tr></thead><tbody id="tbResumenUsuariosCierre"></tbody></table></div>
       </div>
       <div class="card" id="gmcCierreStockAdminPanel" style="display:none;margin-top:14px">
         <h3>Stock asignado y sobrantes por usuario · Hoy</h3>
@@ -2531,7 +2531,7 @@ function gmcImprimirHojaVisitasFinalizada(){
         return String(l.nombre||'Producto')+' × '+(Number.isFinite(cant)?String(cant):'—');
       }).join('; ');
       const posteriores=Array.isArray(v.abonosPosteriores)?v.abonosPosteriores:[];
-      const inicial=v.formaPago==='credito'?Math.min(cobrar(v.total),cobrar(v.abonoInicial??(Number(v.abono||0)-posteriores.reduce((a,p)=>a+Number(p?.valor||0),0)))):cobrar(v.total);
+      const inicial=v.formaPago==='credito'?Math.min(cobrar(gmcTotalCobrable(v)),cobrar(v.abonoInicial??(Number(v.abono||0)-posteriores.reduce((a,p)=>a+Number(p?.valor||0),0)))):cobrar(gmcTotalCobrable(v));
       agregar(id,'Venta',String(v.numero||'S/N'),metodoDetalle(v),cobrar(v.total),inicial,lineas||'Sin detalle de productos');
     }
     if(v.formaPago==='credito')for(const p of (Array.isArray(v.abonosPosteriores)?v.abonosPosteriores:[])){
@@ -2775,11 +2775,11 @@ function renderRutas(modo='diario'){
       }
       if(v.fecha===fechaHoyCobros&&(!v.cobroResponsableId||gmcVentaPropiaOriginal(v))){
         if(['efectivo','transferencia','mixto','cheque'].includes(v.formaPago)){
-          sumarCobro(clienteId,centavosCobro(v.total));
+          sumarCobro(clienteId,centavosCobro(gmcTotalCobrable(v)));
         }else if(v.formaPago==='credito'){
           const posteriores=Array.isArray(v.abonosPosteriores)?v.abonosPosteriores:[];
           const inicial=v.abonoInicial??(Number(v.abono||0)-posteriores.reduce((n,p)=>n+Number(p?.valor||0),0));
-          sumarCobro(clienteId,Math.min(centavosCobro(v.total),centavosCobro(inicial)));
+          sumarCobro(clienteId,Math.min(centavosCobro(gmcTotalCobrable(v)),centavosCobro(inicial)));
         }
       }
       if(v.formaPago==='credito'){
@@ -2892,7 +2892,7 @@ function renderRutas(modo='diario'){
   }
   const filasFiltradas25=filasRutas25.filter(f=>gmcCoincideCliente25(f.cliente,busquedaRutas));
   // Guardar en memoria todas las filas que cumplen los filtros, no solo la página visible.
-  const nuevoPlanRutas={dia:diaElegido,vendedor:vendedorSel.selectedOptions?.[0]?.textContent||'',ruta:filtroRuta,busqueda:busquedaRutas,fechaConsulta,esHistorico,esUsuarioRuta,visitasConfirmadas,columnasProductos:columnasProductosHoyRutas.map(([,nombre])=>nombre),filas:filasFiltradas25.map(f=>f.impresion),ventasAdminAsignadas:delegados.map(v=>({id:String(v.id),numero:v.numero||'S/N',cliente:v.tercero||'',vendedor:v.cobroResponsableId?(nombresUsuarios.get(gmcCobroResponsableId(v))||gmcCobroResponsableNombre(v)):(v.usuarioVenta||nombresUsuarios.get(String(v.usuarioVentaId))||'Vendedor asignado'),fecha:v.fecha||'',forma:detalleFormaCobro(v),total:Number(v.total||0),saldo:v.formaPago==='credito'?saldoCredito(v):null}))};
+  const nuevoPlanRutas={dia:diaElegido,vendedor:vendedorSel.selectedOptions?.[0]?.textContent||'',ruta:filtroRuta,busqueda:busquedaRutas,fechaConsulta,esHistorico,esUsuarioRuta,visitasConfirmadas,columnasProductos:columnasProductosHoyRutas.map(([,nombre])=>nombre),filas:filasFiltradas25.map(f=>f.impresion),ventasAdminAsignadas:delegados.map(v=>({id:String(v.id),numero:v.numero||'S/N',cliente:v.tercero||'',vendedor:v.cobroResponsableId?(nombresUsuarios.get(gmcCobroResponsableId(v))||gmcCobroResponsableNombre(v)):(v.usuarioVenta||nombresUsuarios.get(String(v.usuarioVentaId))||'Vendedor asignado'),fecha:v.fecha||'',forma:detalleFormaCobro(v),total:gmcTotalCobrable(v),...(v.retencion?{retencion:{...v.retencion}}:{}),saldo:v.formaPago==='credito'?saldoCredito(v):null}))};
   if(moduloHistorico)gmcPlanRutasHistoricasParaImprimir=nuevoPlanRutas;else gmcPlanRutasParaImprimir=nuevoPlanRutas;
   const paginaRutas25=gmcPagina25(filasFiltradas25,moduloHistorico?gmcPaginaRutasHistoricas25:gmcPaginaRutas25);
   if(moduloHistorico)gmcPaginaRutasHistoricas25=paginaRutas25.pagina;else gmcPaginaRutas25=paginaRutas25.pagina;
@@ -2934,7 +2934,7 @@ function gmcVerFacturaCompletaDesdeRutas(id,clienteId='',fechaCorte=''){
  const ventaAlCorte=historica?{...venta,
    abonosPosteriores:(Array.isArray(venta.abonosPosteriores)?venta.abonosPosteriores:[]).filter(p=>String(p.fecha||'')<=fechaCorte),
    saldo:saldoFecha,
-   abono:Math.round((Number(venta.total||0)-saldoFecha)*100)/100}:venta;
+   abono:Math.round((gmcTotalCobrable(venta)-saldoFecha)*100)/100}:venta;
  const abonos=resumenAbonosVentaCredito(ventaAlCorte);
  const deudaAnterior=venta.origenCartera==='apertura';
  openModal('Factura completa · '+(venta.numero||'S/N'),
@@ -2947,7 +2947,7 @@ function gmcVerFacturaCompletaDesdeRutas(id,clienteId='',fechaCorte=''){
   `<div class="gmc-hoy-modal-fila"><span>Total abonado</span><b>${money(abonos.total)}</b></div>`+
   `<div class="gmc-hoy-modal-fila"><span>Saldo por cobrar${historica?' al corte':''}</span><b>${money(saldoFecha)}</b></div>`+
   (venta.comentario?`<p><b>Comentario:</b> ${esc(venta.comentario)}</p>`:'')+
-  historialAbonosCreditoHtml(ventaAlCorte)+
+  gmcRetencionDetalleHtml(venta)+historialAbonosCreditoHtml(ventaAlCorte)+
   '<div class="actions" style="justify-content:flex-end;margin-top:12px"><button type="button" class="btn btn-light" onclick="cerrarModal()">Cerrar</button></div>');
 }
 
@@ -3148,7 +3148,7 @@ function renderVentas(){
  gmcHVPagina25=pagina.pagina;
  const pag=document.getElementById('gmcHVPaginacion25');
  if(pag)pag.innerHTML=`<span class="muted" style="font-size:12px">Ventas ${pagina.total?pagina.inicio+1:0}–${pagina.inicio+pagina.items.length} de ${pagina.total} · Página ${pagina.pagina} de ${pagina.totalPaginas}</span><div class="actions" style="gap:6px"><button type="button" class="btn btn-light" ${pagina.pagina<=1?'disabled':''} onclick="gmcCambiarPaginaHistorialVentas25(-1)">← Anterior</button><button type="button" class="btn btn-light" ${pagina.pagina>=pagina.totalPaginas?'disabled':''} onclick="gmcCambiarPaginaHistorialVentas25(1)">Siguiente →</button></div>`;
- tbVentas.innerHTML=pagina.items.map(x=>`<tr><td>${x.fecha}</td><td>${esc(x.numero)}</td><td>${esc(x.tercero)}</td><td>${esc(rutaVentaAnalisis(x)||'Sin ruta asignada')}</td><td>${esc(x.usuarioVenta||'No registrado')}${x.ventaAdminAtribuida===true?'<br><small class="muted">Registrada por administrador tras cierre · '+(x.cobroResponsableId?'':'cobro a cargo del vendedor · ')+'stock central</small>':x.ventaAdminDelegada===true?'<br><small class="muted">Registrada por administrador · '+(x.cobroResponsableId?'':'a cargo del vendedor · ')+'stock central</small>':''}${x.cobroResponsableId?`<br><small class="muted">Responsable del cobro: ${esc(gmcCobroResponsableNombre(x))}</small>`:''}</td><td>${money(x.total)}</td><td>${esDevuelta(x.id)?'<strong class="danger">ANULADA / DEVUELTA</strong><br>':''}${esc(detalleFormaCobro(x))}${creditoVencido(x)?'<br><strong class="danger">CARTERA VENCIDA</strong>':''}</td><td>${x.formaPago==='credito'?money(resumenAbonosVentaCredito(x).total):'—'}</td><td>${x.formaPago==='credito'?money(resumenAbonosVentaCredito(x).saldo):'—'}</td><td><div class="gmc-hv-acciones"><button class="btn btn-light" onclick="verDoc('ventas','${x.id}')" title="Ver" aria-label="Ver">👁️</button><button class="btn btn-light" onclick="imprimirVenta('${x.id}')" title="Imprimir" aria-label="Imprimir">🖨️</button><button class="btn btn-primary" onclick="editarVenta('${x.id}')" ${esDevuelta(x.id)?'disabled title="Venta anulada o devuelta"':'title="Editar"'} aria-label="Editar">✏️</button>${x.formaPago==='credito'&&saldoCredito(x)>0&&!esDevuelta(x.id)?`<button class="btn btn-success" onclick="abrirAbonoCredito('${x.id}')" title="Abonar" aria-label="Abonar">$</button>`:''}${adminAutenticado&&x.etapaFirebase==='etapa5'&&x.terceroId&&x.formaPago==='credito'&&saldoCredito(x)>0&&!esDevuelta(x.id)&&window.gmcAbrirReasignarCobro?`<button type="button" class="btn btn-light" data-venta-id="${esc(x.id)}" onclick="gmcAbrirReasignarCobro(this.dataset.ventaId)" title="Reasignar responsable del cobro" aria-label="Reasignar responsable del cobro">⇄</button>`:''}<button class="btn btn-danger" onclick="solicitarEliminacionVenta('${x.id}')" ${esDevuelta(x.id)?'disabled title="Ya anulada / devuelta"':'title="Anular"'} aria-label="Anular">🗑️</button></div></td></tr>`).join('')||`<tr><td colspan="10" class="empty">Sin ventas</td></tr>`
+ tbVentas.innerHTML=pagina.items.map(x=>`<tr><td>${x.fecha}</td><td>${esc(x.numero)}</td><td>${esc(x.tercero)}</td><td>${esc(rutaVentaAnalisis(x)||'Sin ruta asignada')}</td><td>${esc(x.usuarioVenta||'No registrado')}${x.ventaAdminAtribuida===true?'<br><small class="muted">Registrada por administrador tras cierre · '+(x.cobroResponsableId?'':'cobro a cargo del vendedor · ')+'stock central</small>':x.ventaAdminDelegada===true?'<br><small class="muted">Registrada por administrador · '+(x.cobroResponsableId?'':'a cargo del vendedor · ')+'stock central</small>':''}${x.cobroResponsableId?`<br><small class="muted">Responsable del cobro: ${esc(gmcCobroResponsableNombre(x))}</small>`:''}</td><td>${money(x.total)}${x.retencion?`<br><small>Retenido: ${money(x.retencion.retTotal)}<br><b>Total a recibir: ${money(x.retencion.neto)}</b></small>`:''}</td><td>${esDevuelta(x.id)?'<strong class="danger">ANULADA / DEVUELTA</strong><br>':''}${esc(detalleFormaCobro(x))}${creditoVencido(x)?'<br><strong class="danger">CARTERA VENCIDA</strong>':''}</td><td>${x.formaPago==='credito'?money(resumenAbonosVentaCredito(x).total):'—'}</td><td>${x.formaPago==='credito'?money(resumenAbonosVentaCredito(x).saldo):'—'}</td><td><div class="gmc-hv-acciones"><button class="btn btn-light" onclick="verDoc('ventas','${x.id}')" title="Ver" aria-label="Ver">👁️</button><button class="btn btn-light" onclick="imprimirVenta('${x.id}')" title="Imprimir" aria-label="Imprimir">🖨️</button><button class="btn btn-primary" onclick="editarVenta('${x.id}')" ${esDevuelta(x.id)?'disabled title="Venta anulada o devuelta"':'title="Editar"'} aria-label="Editar">✏️</button>${x.formaPago==='credito'&&saldoCredito(x)>0&&!esDevuelta(x.id)?`<button class="btn btn-success" onclick="abrirAbonoCredito('${x.id}')" title="Abonar" aria-label="Abonar">$</button>`:''}${adminAutenticado&&x.etapaFirebase==='etapa5'&&x.terceroId&&x.formaPago==='credito'&&saldoCredito(x)>0&&!esDevuelta(x.id)&&window.gmcAbrirReasignarCobro?`<button type="button" class="btn btn-light" data-venta-id="${esc(x.id)}" onclick="gmcAbrirReasignarCobro(this.dataset.ventaId)" title="Reasignar responsable del cobro" aria-label="Reasignar responsable del cobro">⇄</button>`:''}<button class="btn btn-danger" onclick="solicitarEliminacionVenta('${x.id}')" ${esDevuelta(x.id)?'disabled title="Ya anulada / devuelta"':'title="Anular"'} aria-label="Anular">🗑️</button></div></td></tr>`).join('')||`<tr><td colspan="10" class="empty">Sin ventas</td></tr>`
 }
 // Eliminación de una venta desde el historial con nueva validación de la clave del administrador principal.
 function solicitarEliminacionVenta(id){
@@ -3209,7 +3209,7 @@ function imprimirVenta(id){
  const v=db.ventas.find(x=>x.id===id);if(!v)return alert('Venta no encontrada');
  const datos=db.config||{};
  const filas=(v.lineas||[]).map(l=>`<tr><td>${esc(l.nombre)}</td><td class="num">${esc(l.cantidad)}</td><td class="num">${money(l.precio)}</td><td class="num">${money(l.descuento)}</td><td class="num">${money(l.total)}</td></tr>`).join('');
- imprimirDocumentoNativo(`<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Copia de venta ${esc(v.numero||'S/N')}</title><style>body{font:14px Arial,sans-serif;color:#172033;margin:28px}header{border-bottom:2px solid #0b3d73;padding-bottom:12px}header h1{margin:0;font-size:20px}.sub{color:#667085;font-size:12px}h2{font-size:16px;margin-top:20px}.meta{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:15px 0}table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:9px 6px;border-bottom:1px solid #d9dee6;text-align:left}th{background:#f3f6fa}.num{text-align:right;white-space:nowrap}.totales{margin-top:20px;text-align:right;font-size:15px}.totales strong{font-size:20px}.boton{background:#0f5aa8;color:white;border:0;border-radius:6px;padding:10px 18px;cursor:pointer;margin-bottom:16px}@media print{.boton{display:none}body{margin:0}@page{size:A4;margin:16mm}}</style></head><body><header><h1>${esc(datos.nombre||datos.razon||'Control Negocio')}</h1><div class="sub">Copia de venta registrada · Uso interno</div></header><h2>Detalle de venta ${esc(v.numero||'S/N')}</h2><div class="meta"><div><strong>Fecha:</strong> ${esc(v.fecha)}</div><div><strong>Cliente:</strong> ${esc(v.tercero||'Consumidor final')}<br><strong>Cédula / identificación:</strong> ${esc(gmcIdentificacionClienteFactura(v))}</div><div><strong>Documento:</strong> ${esc(v.numero||'S/N')}</div><div><strong>Estado:</strong> ${esDevuelta(v.id)?'DEVUELTA':'REGISTRADA'}</div></div>${v.comentario?`<p><strong>Comentario:</strong> ${esc(v.comentario)}</p>`:''}<table><thead><tr><th>Producto</th><th class="num">Cant.</th><th class="num">Precio</th><th class="num">Desc.</th><th class="num">Total</th></tr></thead><tbody>${filas}</tbody></table><div class="totales"><strong>TOTAL: ${money(v.total)}</strong>${v.formaPago?`<br>Forma de cobro: ${esc(detalleFormaCobro(v))}<br>Abonado: ${money(v.formaPago==='credito'?resumenAbonosVentaCredito(v).total:v.abono||0)}<br>Saldo: ${money(v.formaPago==='credito'?resumenAbonosVentaCredito(v).saldo:saldoCredito(v))}`:''}</div>${historialAbonosCreditoHtml(v)}</body></html>`);
+ imprimirDocumentoNativo(`<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Copia de venta ${esc(v.numero||'S/N')}</title><style>body{font:14px Arial,sans-serif;color:#172033;margin:28px}header{border-bottom:2px solid #0b3d73;padding-bottom:12px}header h1{margin:0;font-size:20px}.sub{color:#667085;font-size:12px}h2{font-size:16px;margin-top:20px}.meta{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:15px 0}table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:9px 6px;border-bottom:1px solid #d9dee6;text-align:left}th{background:#f3f6fa}.num{text-align:right;white-space:nowrap}.totales{margin-top:20px;text-align:right;font-size:15px}.totales strong{font-size:20px}.boton{background:#0f5aa8;color:white;border:0;border-radius:6px;padding:10px 18px;cursor:pointer;margin-bottom:16px}@media print{.boton{display:none}body{margin:0}@page{size:A4;margin:16mm}}</style></head><body><header><h1>${esc(datos.nombre||datos.razon||'Control Negocio')}</h1><div class="sub">Copia de venta registrada · Uso interno</div></header><h2>Detalle de venta ${esc(v.numero||'S/N')}</h2><div class="meta"><div><strong>Fecha:</strong> ${esc(v.fecha)}</div><div><strong>Cliente:</strong> ${esc(v.tercero||'Consumidor final')}<br><strong>Cédula / identificación:</strong> ${esc(gmcIdentificacionClienteFactura(v))}</div><div><strong>Documento:</strong> ${esc(v.numero||'S/N')}</div><div><strong>Estado:</strong> ${esDevuelta(v.id)?'DEVUELTA':'REGISTRADA'}</div></div>${v.comentario?`<p><strong>Comentario:</strong> ${esc(v.comentario)}</p>`:''}<table><thead><tr><th>Producto</th><th class="num">Cant.</th><th class="num">Precio</th><th class="num">Desc.</th><th class="num">Total</th></tr></thead><tbody>${filas}</tbody></table><div class="totales"><strong>TOTAL: ${money(v.total)}</strong>${v.formaPago?`<br>Forma de cobro: ${esc(detalleFormaCobro(v))}<br>Abonado: ${money(v.formaPago==='credito'?resumenAbonosVentaCredito(v).total:v.abono||0)}<br>Saldo: ${money(v.formaPago==='credito'?resumenAbonosVentaCredito(v).saldo:saldoCredito(v))}`:''}</div>${gmcRetencionDetalleHtml(v)}${historialAbonosCreditoHtml(v)}</body></html>`);
 }
 let ventaEdicionLineas=[];
 function editarVenta(id){
@@ -3272,6 +3272,7 @@ function guardarEdicionVenta(id){
  if(!adminAutenticado)return alert('Solo el administrador puede editar ventas');
  const v=db.ventas.find(x=>x.id===id);if(!v)return alert('Venta no encontrada');
  if(esDevuelta(id))return alert('No se puede modificar una venta devuelta');
+ if(v.retencion)return alert('No se permite editar una factura con retención registrada.');
  leerLineasEdicion();
  if(!ventaEdicionLineas.length)return alert('La venta debe contener al menos un producto');
  const fecha=edvFecha.value,numero=edvNumero.value.trim(),tercero=edvNombre.value.trim();
@@ -3529,7 +3530,7 @@ function gmcIdentificacionClienteFactura(venta){
 }
 function verDoc(tipo,id){
  let x=db[tipo].find(d=>d.id===id);if(!x)return;
- openModal((tipo==='ventas'?'Factura de venta ':'Factura de compra ')+x.numero,`<p><b>Fecha:</b> ${x.fecha}<br><b>${tipo==='ventas'?'Cliente':'Tercero'}:</b> ${esc(x.tercero)}${tipo==='ventas'?`<br><b>Cédula / identificación:</b> ${esc(gmcIdentificacionClienteFactura(x))}`:''}</p><div class="table-wrap"><table><thead><tr><th>Producto</th><th>Cant.</th><th>Precio</th><th>Total</th></tr></thead><tbody>${x.lineas.map(l=>`<tr><td>${esc(l.nombre)}</td><td>${l.cantidad}</td><td>${money(l.precio)}</td><td>${money(l.total)}</td></tr>`).join('')}</tbody></table></div><h3 class="right">Total ${money(x.total)}</h3>${tipo==='ventas'&&x.formaPago?`<p><b>Forma de cobro:</b> ${esc(detalleFormaCobro(x))}<br><b>Abonado:</b> ${money(x.formaPago==='credito'?resumenAbonosVentaCredito(x).total:x.abono||0)}<br><b>Saldo pendiente:</b> ${money(x.formaPago==='credito'?resumenAbonosVentaCredito(x).saldo:saldoCredito(x))}${x.formaPago==='credito'?`<br><b>Vence a los 21 días:</b> ${esc(fechaVencimientoCredito(x.fecha))}`:''}</p>${historialAbonosCreditoHtml(x)}`:''}`)
+ openModal((tipo==='ventas'?'Factura de venta ':'Factura de compra ')+x.numero,`<p><b>Fecha:</b> ${x.fecha}<br><b>${tipo==='ventas'?'Cliente':'Tercero'}:</b> ${esc(x.tercero)}${tipo==='ventas'?`<br><b>Cédula / identificación:</b> ${esc(gmcIdentificacionClienteFactura(x))}`:''}</p><div class="table-wrap"><table><thead><tr><th>Producto</th><th>Cant.</th><th>Precio</th><th>Total</th></tr></thead><tbody>${x.lineas.map(l=>`<tr><td>${esc(l.nombre)}</td><td>${l.cantidad}</td><td>${money(l.precio)}</td><td>${money(l.total)}</td></tr>`).join('')}</tbody></table></div><h3 class="right">Total ${money(x.total)}</h3>${tipo==='ventas'?gmcRetencionDetalleHtml(x):''}${tipo==='ventas'&&x.formaPago?`<p><b>Forma de cobro:</b> ${esc(detalleFormaCobro(x))}<br><b>Abonado:</b> ${money(x.formaPago==='credito'?resumenAbonosVentaCredito(x).total:x.abono||0)}<br><b>Saldo pendiente:</b> ${money(x.formaPago==='credito'?resumenAbonosVentaCredito(x).saldo:saldoCredito(x))}${x.formaPago==='credito'?`<br><b>Vence a los 21 días:</b> ${esc(fechaVencimientoCredito(x.fecha))}`:''}</p>${historialAbonosCreditoHtml(x)}`:''}`)
 }
 function abrirDevolucion(){
  const opts=db.ventas.slice().reverse().map(v=>`<option value="${v.id}">${v.fecha} | ${esc(v.numero||'S/N')} | ${esc(v.tercero)} | ${money(v.total)}</option>`).join('');
@@ -3933,6 +3934,92 @@ function renderVentaRapida(){
   document.getElementById('rvTotalVenta').textContent=money(ventaRapidaLineas.reduce((a,l)=>a+l.total,0));
   document.getElementById('ventaItemsCantidad').textContent=ventaRapidaLineas.reduce((a,l)=>a+Number(l.cantidad||0),0)+' unidades';
 }
+// GMC: retención opcional local. Conserva la factura bruta y separa el importe cobrable.
+function gmcRetencionCalcularPrueba(total,basePrecio,metodo,valor){
+  const t=Math.round(Number(total)*100);
+  if(!Number.isSafeInteger(t)||t<=0)throw Error('El total del pedido debe ser mayor que cero.');
+  if(!['incluye','excluye'].includes(basePrecio))throw Error('Indique si el precio del pedido incluye IVA.');
+  if(String(valor).trim()==='')throw Error('Ingrese la tarifa o el importe real de IVA.');
+  const v=Number(valor);
+  if(!Number.isFinite(v)||v<0||Math.abs(v*100-Math.round(v*100))>0.000001)throw Error('Ingrese un valor no negativo con máximo dos decimales.');
+  let subtotal,iva,bruto;
+  if(metodo==='tarifa'){
+    if(v>100)throw Error('La tarifa de IVA debe estar entre 0 y 100%.');
+    if(basePrecio==='incluye'){bruto=t;subtotal=Math.round(t*100/(100+v));iva=bruto-subtotal;}
+    else{subtotal=t;iva=Math.round(subtotal*v/100);bruto=subtotal+iva;}
+  }else if(metodo==='importe'){
+    iva=Math.round(v*100);
+    if(!Number.isSafeInteger(iva)||iva>t)throw Error('El IVA informado no puede superar el importe del pedido.');
+    if(basePrecio==='incluye'){bruto=t;subtotal=t-iva;if(subtotal<=0)throw Error('El IVA debe ser menor al total del pedido.');}
+    else{subtotal=t;bruto=subtotal+iva;}
+  }else throw Error('Seleccione un método de cálculo de IVA.');
+  if(!Number.isSafeInteger(bruto)||bruto>Math.floor(Number.MAX_SAFE_INTEGER/100))throw Error('Importe fuera de rango.');
+  const retRenta=Math.round(subtotal*2/100),retIva=Math.round(iva*30/100);
+  const retTotal=retRenta+retIva;
+  return {subtotal,iva,bruto,retRenta,retIva,retTotal,neto:bruto-retTotal};
+}
+function gmcRetencionHtmlPrueba(total){
+ return `<div class="card" style="margin:10px 0;padding:12px;background:#f8fbff;border-color:#cddff5" id="gmcRetencionPrueba" data-total="${total}">
+   <label style="display:flex;align-items:center;gap:8px;margin:0;font-size:14px"><input id="gmcRetActivar" type="checkbox" style="width:auto" onchange="gmcRetencionActualizarPrueba()"> Calcular retención (opcional)</label>
+   <div id="gmcRetCampos" hidden style="margin-top:10px">
+     <p class="note">La factura conserva su total. La retención reduce el importe a cobrar y se registra por separado para el historial y los cierres. Confirme el IVA real de la factura.</p>
+     <div class="row">
+       <div class="c6"><label for="gmcRetBase">¿El precio del pedido incluye IVA?</label><select id="gmcRetBase" onchange="gmcRetencionActualizarPrueba()"><option value="incluye">Sí, IVA incluido en el precio</option></select></div>
+       <div class="c6"><label for="gmcRetMetodo">Determinar IVA</label><select id="gmcRetMetodo" onchange="gmcRetencionActualizarPrueba()"><option value="importe">Por importe real de IVA (incluye ventas mixtas)</option></select></div>
+       <div class="c6" id="gmcRetTarifaCampo" hidden><label for="gmcRetTarifa">Tarifa de IVA (%)</label><input type="number" id="gmcRetTarifa" min="0" max="100" step="0.01" placeholder="Ej.: 15" oninput="gmcRetencionActualizarPrueba()"><small class="muted">Ingrese la tarifa que corresponda; 0 si no genera IVA.</small></div>
+       <div class="c6" id="gmcRetImporteCampo"><label for="gmcRetImporte">IVA real de la factura ($)</label><input type="number" id="gmcRetImporte" min="0" step="0.01" placeholder="0.00" oninput="gmcRetencionActualizarPrueba()"></div>
+     </div>
+     <p id="gmcRetError" class="muted" role="status"></p>
+     <div id="gmcRetResultado" hidden aria-live="polite">
+      ${[['subtotal','Subtotal sin IVA'],['iva','IVA de la factura'],['bruto','Total factura'],['retRenta','Retención en la fuente (2% del subtotal)'],['retIva','Retención de IVA (30% del IVA)'],['retTotal','Total retenido'],['neto','Total a recibir']].map(([k,n])=>`<div class="metric-line" ${k==='neto'?'style="font-weight:800;color:var(--verde)"':''}><span>${n}</span><b id="gmcRet_${k}"></b></div>`).join('')}
+     </div>
+     <small class="muted">Los porcentajes de retención configurados no determinan automáticamente si un cliente está obligado a retener.</small>
+   </div>
+ </div>`;
+}
+function gmcRetencionActualizarPrueba(){
+ const el=id=>document.getElementById(id);
+ const activo=el('gmcRetActivar').checked;
+ el('gmcRetCampos').hidden=!activo;
+ el('gmcRetResultado').hidden=true;
+ el('gmcRetError').textContent='';
+ for(const k of ['subtotal','iva','bruto','retRenta','retIva','retTotal','neto'])el('gmcRet_'+k).textContent='';
+ if(!activo){actualizarCobroVentaRapida();return;}
+ const metodo=el('gmcRetMetodo').value;
+ el('gmcRetTarifaCampo').hidden=metodo!=='tarifa';
+ el('gmcRetImporteCampo').hidden=metodo!=='importe';
+ try{
+   const r=gmcRetencionCalcularPrueba(el('gmcRetencionPrueba').dataset.total,el('gmcRetBase').value,metodo,el(metodo==='tarifa'?'gmcRetTarifa':'gmcRetImporte').value);
+   for(const [k,v] of Object.entries(r))el('gmcRet_'+k).textContent=money(v/100);
+   el('gmcRetResultado').hidden=false;
+ }catch(e){el('gmcRetError').textContent=e.message;}
+ actualizarCobroVentaRapida();
+}
+// Recalcula desde el pedido vigente, nunca desde los resultados del DOM.
+function gmcRetencionVentaLocal(total){
+ if(!document.getElementById('gmcRetActivar')?.checked)return null;
+ const r=gmcRetencionCalcularPrueba(total,'incluye','importe',document.getElementById('gmcRetImporte').value);
+ return {...Object.fromEntries(Object.entries(r).map(([k,v])=>[k,v/100])),tasaRenta:2,tasaIva:30};
+}
+function gmcCentavosRetencion(n){
+ if(typeof n!=='number'||!Number.isFinite(n)||n<0||n>100000000||Math.abs(n*100-Math.round(n*100))>0.000001)throw Error('Importe de retención inválido.');
+ return Math.round(n*100);
+}
+const gmcTieneRetencion=v=>Object.prototype.hasOwnProperty.call(v,'retencion');
+function gmcTotalCobrable(v){
+ if(!gmcTieneRetencion(v))return Number(v.total??0);
+ const r=v.retencion, campos=['subtotal','iva','bruto','retRenta','retIva','retTotal','neto','tasaRenta','tasaIva'];
+ if(!r||typeof r!=='object'||Array.isArray(r)||Object.keys(r).length!==campos.length||!campos.every(k=>Object.hasOwn(r,k))||r.tasaRenta!==2||r.tasaIva!==30)throw Error('Retención inválida: requiere conciliación.');
+ const [s,i,b,rr,ri,rt,n]=campos.slice(0,7).map(k=>gmcCentavosRetencion(r[k]));
+ if(s<=0||b<=0||n<=0||b!==gmcCentavosRetencion(v.total)||s+i!==b||rr!==Math.floor((s*2+50)/100)||ri!==Math.floor((i*30+50)/100)||rr+ri!==rt||n+rt!==b)throw Error('Retención no conciliada.');
+ return n/100;
+}
+function gmcRetencionDetalleHtml(v){
+ const t=v.retencion;if(!t)return '';
+ return '<h3 style="margin-top:14px">Detalle de retenciones</h3><table><tbody>'+[['Subtotal sin IVA',t.subtotal],['IVA de la factura',t.iva],['Total factura',t.bruto],['Retención en la fuente (2%)',t.retRenta],['Retención de IVA (30%)',t.retIva],['Total retenido',t.retTotal],['Total a recibir',t.neto]].map(([n,x])=>`<tr><td>${n}</td><td style="text-align:right"><b>${money(x)}</b></td></tr>`).join('')+'</tbody></table>';
+}
+function gmcRetencionResumenCierre(r){return r.totalRetenido?`<div class="metric-line"><span>Total facturado</span><b>${money(r.totalFacturado)}</b></div><div class="metric-line"><span>Total retenido (no ingresa a caja)</span><b>${money(r.totalRetenido)}</b></div><div class="metric-line"><span>Total de ventas después de retenciones (incluye crédito)</span><b>${money(r.ventas)}</b></div>`:'';}
+
 // Cobros de venta gráfica: efectivo, transferencia, ambos o crédito con abonos.
 function nombreFormaCobro(forma){return ({efectivo:'Efectivo',transferencia:'Transferencia',mixto:'Efectivo + Transferencia',credito:'Crédito',cheque:'Cheque'})[forma]||'Sin registrar'}
 function detalleDatosCheque(c){return ['Banco: '+(c.bancoCheque||'No registrado'),'N.º cheque: '+(c.numeroCheque||'No registrado'),'Titular: '+(c.titularCheque||'No registrado'),'Fecha prevista de efectivización: '+(c.fechaCobroCheque||'Sin fecha')].join(' · ')}
@@ -3948,7 +4035,7 @@ function resumenAbonosVentaCredito(v){
  const acumulado=centavos(v.abono);
  const sinDetalle=Math.max(0,acumulado-inicial-totalPosteriores);
  const total=Math.max(acumulado,inicial+totalPosteriores);
- return {inicial:inicial/100,posteriores,sinDetalle:sinDetalle/100,total:total/100,saldo:(v.estado==='anulada'||v.anulada===true)?0:Math.max(0,centavos(v.total)-total)/100};
+ return {inicial:inicial/100,posteriores,sinDetalle:sinDetalle/100,total:total/100,saldo:(v.estado==='anulada'||v.anulada===true)?0:Math.max(0,centavos(gmcTotalCobrable(v))-total)/100};
 }
 function historialAbonosCreditoHtml(v){
  if(v.formaPago!=='credito')return '';
@@ -3958,7 +4045,7 @@ function historialAbonosCreditoHtml(v){
  for(const p of r.posteriores)filas.push(`<tr><td>${esc(p.fecha||'Sin fecha')}</td><td>${money(p.valor)}</td><td>${esc(detalleMetodoAbono(p))}</td><td>${p.formaPago==='cheque'?esc(p.fechaCobroCheque||'Sin fecha'):'—'}</td></tr>`);
  return `<h3 style="margin-top:14px">Historial de abonos de crédito</h3>${filas.length?`<div class="table-wrap"><table style="width:100%;border-collapse:collapse"><thead><tr><th>Fecha del abono</th><th>Valor abonado</th><th>Forma de pago / origen</th><th>Fecha prevista de efectivización</th></tr></thead><tbody>${filas.join('')}<tr><td><b>Total abonado</b></td><td><b>${money(r.total)}</b></td><td colspan="2"></td></tr></tbody></table></div>`:'<p class="muted">No constan abonos registrados en esta venta.</p>'}`;
 }
-function saldoCredito(v){return v?.formaPago==='credito'?Math.max(0,Math.round((Number(v.saldo??(Number(v.total||0)-Number(v.abono||0))))*100)/100):0}
+function saldoCredito(v){return v?.formaPago==='credito'?Math.max(0,Math.round((Number(v.saldo??(gmcTotalCobrable(v)-Number(v.abono||0))))*100)/100):0}
 function fechaVencimientoCredito(fecha){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(String(fecha||'')))return '';
   const fechaUTC=new Date(fecha+'T00:00:00Z');
@@ -3987,7 +4074,8 @@ function abrirCobroVentaRapida(){
     <p><b>Cliente:</b> ${esc(ventaClienteNombreActivo)} · <b>Fecha:</b> ${esc(document.getElementById('rvFecha')?.value||today())}</p>
     <div class="table-wrap" style="max-height:275px;overflow:auto;margin:10px 0"><table><thead><tr><th>N.º</th><th>Artículo / PVP</th><th class="right">Cantidad</th><th class="right">Precio</th><th class="right">Descuento</th><th class="right">Subtotal</th></tr></thead><tbody>${detalle}</tbody></table></div>
     <h3 class="right" style="margin:8px 0 16px">Total de la venta: ${money(total)}</h3>
-    <h3 style="margin:12px 0">Forma de cobro (puede corregirla aquí)</h3>`;
+    ${gmcRetencionHtmlPrueba(total)}
+    <h3 style="margin:12px 0">Forma de cobro (puede corregirla aquí)</h3><p id="gmcRetCobroResumen" class="note" hidden></p>`;
   openModal('Finalizar venta · Forma de cobro',`${resumen}<div class="row"><div class="c6"><label>Forma de cobro</label><select id="cobroMetodo" onchange="actualizarCobroVentaRapida()"><option value="efectivo">Efectivo</option><option value="credito">Crédito</option><option value="transferencia">Transferencia</option><option value="mixto">Efectivo + Transferencia</option><option value="cheque">Cheque</option></select></div><div class="c6" id="cobroAbonoCampo" style="display:none"><label>Abono recibido</label><input type="number" min="0" max="${total}" step="0.01" value="0" id="cobroAbono" oninput="actualizarCobroVentaRapida()"></div><div class="c12" id="cobroMixtoCampo" style="display:none"><div class="row"><div class="c6"><label>Valor recibido en efectivo ($)</label><input type="number" id="cobroMixtoEfectivo" min="0.01" step="0.01" placeholder="0.00" oninput="actualizarCobroVentaRapida()"></div><div class="c6"><label>Valor recibido por transferencia ($)</label><input type="number" id="cobroMixtoTransferencia" min="0.01" step="0.01" placeholder="0.00" oninput="actualizarCobroVentaRapida()"></div></div><div class="note" id="cobroMixtoResumen" style="margin-top:8px">Ambos valores deben sumar exactamente el total de la venta.</div></div></div><div class="c12" id="cobroChequeCampo" style="display:none"><div class="row"><div class="c4"><label>Banco del cheque</label><input id="cobroChequeBanco" autocomplete="off" placeholder="Nombre del banco"></div><div class="c4"><label>Número de cheque</label><input id="cobroChequeNumero" autocomplete="off" placeholder="Número del cheque"></div><div class="c4"><label>Titular de la cuenta</label><input id="cobroChequeTitular" autocomplete="off" placeholder="Nombre del titular"></div></div><label style="margin-top:10px">Fecha prevista de cobro / efectivización del cheque</label><input id="cobroChequeFecha" type="date" min="${fechaSistemaCierre()}"><p class="note" style="margin-top:7px">Se registra como cheque recibido; no como efectivo ni transferencia hasta su efectivización comprobada.</p></div><div class="total-box" id="cobroSaldoCampo" style="display:none;margin-top:12px"><small>Saldo pendiente</small><strong id="cobroSaldoValor">${money(total)}</strong><small>Alerta de cartera vencida a los 21 días de la fecha de venta, si queda saldo.</small></div><div class="actions" style="justify-content:flex-end;margin-top:16px"><button class="btn btn-light" type="button" onclick="cerrarModal()">← Volver a corregir pedido</button><button class="btn btn-success" type="button" onclick="guardarVentaRapida()">✓ Confirmar y guardar venta</button></div>`);
 }
 function actualizarCobroVentaRapida(){
@@ -3997,7 +4085,14 @@ function actualizarCobroVentaRapida(){
   document.getElementById('cobroChequeCampo').style.display=metodo==='cheque'?'':'none';
   document.getElementById('cobroAbonoCampo').style.display=credito?'':'none';
   document.getElementById('cobroSaldoCampo').style.display=credito?'':'none';
-  const total=Math.round(ventaRapidaLineas.reduce((a,l)=>a+Number(l.total||0),0)*100)/100;
+  const bruto=Math.round(ventaRapidaLineas.reduce((a,l)=>a+Number(l.total||0),0)*100)/100;
+  let total=bruto,ret=null,error='';
+  try{ret=gmcRetencionVentaLocal(bruto);if(ret)total=ret.neto;}catch(e){error=e.message;}
+  const aviso=document.getElementById('gmcRetCobroResumen');
+  aviso.hidden=!ret&&!error;aviso.textContent=error|| (ret?'Total a recibir: '+money(total):'');
+  document.getElementById('cobroAbono').max=String(total);
+  document.getElementById('cobroSaldoValor').textContent=error?'Complete el IVA real':' ';
+  if(error){document.getElementById('cobroMixtoResumen').textContent='Complete primero el IVA real.';return;}
   const abono=Number(document.getElementById('cobroAbono')?.value||0);
   document.getElementById('cobroSaldoValor').textContent=Number.isFinite(abono)&&abono>=0&&abono<=total?money(total-abono):'Abono no válido';
   if(metodo==='mixto'){
@@ -4127,9 +4222,9 @@ function registrarAbonoCredito(id){
    if(!/^\d{4}-\d{2}-\d{2}$/.test(fechaCobroCheque)||fechaCobroCheque<fechaAbono)return alert('Ingrese una fecha de efectivización del cheque igual o posterior al día de registro.');
   }
   v.abono=Math.round((Number(v.abono||0)+abono)*100)/100;
-  v.saldo=Math.max(0,Math.round((Number(v.total)-v.abono)*100)/100);
+  v.saldo=Math.max(0,Math.round((gmcTotalCobrable(v)-v.abono)*100)/100);
   if(!Array.isArray(v.abonosPosteriores))v.abonosPosteriores=[];
-  v.abonosPosteriores.push({fecha:fechaAbono,valor:abono,formaPago,...(formaPago==='mixto'?{pagoEfectivo,pagoTransferencia}:{}),...(formaPago==='cheque'?{fechaCobroCheque,bancoCheque,numeroCheque,titularCheque}: {})});
+  v.abonosPosteriores.push({fecha:fechaAbono,valor:abono,formaPago,...(v.retencion&&usuarioActual?{usuarioId:usuarioActual.id,usuarioNombre:usuarioActual.usuario}:{}),...(formaPago==='mixto'?{pagoEfectivo,pagoTransferencia}:{}),...(formaPago==='cheque'?{fechaCobroCheque,bancoCheque,numeroCheque,titularCheque}: {})});
   audit('ABONO VENTA A CRÉDITO',(v.numero||v.id)+' · '+fechaAbono+' · '+money(abono)+' · '+nombreFormaCobro(formaPago)+(fechaCobroCheque?' · '+detalleDatosCheque({bancoCheque,numeroCheque,titularCheque,fechaCobroCheque}):''));
   cerrarModal();save();alert('Abono registrado. Saldo pendiente: '+money(v.saldo));
 }
@@ -4153,7 +4248,9 @@ function guardarVentaRapida(){
   if(!selectorCobro)return abrirCobroVentaRapida();
   const formaPago=selectorCobro.value;
   if(!['efectivo','transferencia','mixto','credito','cheque'].includes(formaPago))return alert('Seleccione una forma de cobro válida');
-  const totalCobro=Math.round(ventaRapidaLineas.reduce((a,l)=>a+Number(l.total||0),0)*100)/100;
+  const totalBruto=Math.round(ventaRapidaLineas.reduce((a,l)=>a+Number(l.total||0),0)*100)/100;
+  let retencion;try{retencion=gmcRetencionVentaLocal(totalBruto);}catch(e){return alert(e.message);}
+  const totalCobro=retencion?retencion.neto:totalBruto;
   let pagoEfectivo=0,pagoTransferencia=0;
   if(formaPago==='mixto'){
     pagoEfectivo=Number(document.getElementById('cobroMixtoEfectivo')?.value);
@@ -4170,13 +4267,14 @@ function guardarVentaRapida(){
   if(formaPago==='cheque'&&(!bancoCheque||!numeroCheque||!titularCheque))return alert('Ingrese el banco, número de cheque y titular de la cuenta.');
   if(formaPago==='cheque'&&(!/^\d{4}-\d{2}-\d{2}$/.test(fechaCobroCheque)||fechaCobroCheque<fechaSistemaCierre()))return alert('Ingrese una fecha de efectivización del cheque igual o posterior al día de registro.');
   const valorAbono=formaPago==='credito'?Number(document.getElementById('cobroAbono').value):totalCobro;
-  if(!Number.isFinite(valorAbono)||valorAbono<0||valorAbono>totalCobro)return alert('El abono debe estar entre cero y el total de la venta');
+  if(!Number.isFinite(valorAbono)||valorAbono<0||valorAbono>totalCobro||(retencion&&Math.abs(valorAbono*100-Math.round(valorAbono*100))>0.000001))return alert('El abono debe estar entre cero y el total a recibir, con máximo dos decimales.');
   const abono=Math.round(valorAbono*100)/100;
   const saldo=formaPago==='credito'?Math.max(0,Math.round((totalCobro-abono)*100)/100):0;
   const plan=usuarioActual&&!adminAutenticado?planStockUsuario(usuarioActual.id,reservadas):null;
   if(usuarioActual&&!adminAutenticado&&!plan)return alert('No dispone del stock asignado para completar esta venta');
   const c=db.clientes.find(x=>x.id===ventaClienteActivo);
   const d={id:uid(),fecha:document.getElementById('rvFecha').value||today(),numero:document.getElementById('rvNumero').value,terceroId:ventaClienteActivo,tercero:c?.nombre||ventaClienteNombreActivo||'Consumidor final',usuarioVenta:usuarioQueRealizoVenta(),comentario:document.getElementById('rvComentario').value.trim(),lineas:ventaRapidaLineas.map(x=>({...x})),base:ventaRapidaLineas.reduce((a,l)=>a+l.base,0),total:ventaRapidaLineas.reduce((a,l)=>a+l.total,0),costo:ventaRapidaLineas.reduce((a,l)=>a+l.costo*l.cantidad,0),formaPago,abono,saldo,...(formaPago==='mixto'?{pagoEfectivo,pagoTransferencia}:{}),...(formaPago==='cheque'?{fechaCobroCheque,bancoCheque,numeroCheque,titularCheque}:{}),abonoInicial:formaPago==='credito'?abono:0,abonosPosteriores:[],...(plan?{stockDistribucion:plan,usuarioVentaId:usuarioActual.id}:{})};
+  if(retencion){d.retencion=retencion;d.total=retencion.bruto;}
   db.ventas.push(d);
   audit('GUARDAR VENTA',d.numero||d.id);
   if(plan)aplicarConsumoStockUsuario(plan);else for(const [pid,cantidad] of reservadas){const p=db.productos.find(x=>x.id===pid);if(p)p.stock=Number(p.stock||0)-cantidad;}
@@ -4186,7 +4284,7 @@ function guardarVentaRapida(){
   document.getElementById('rvFecha').value=today();
   document.getElementById('ventaPvpInicio').value='1';
   cerrarModal();save();
-  alert('Venta guardada correctamente. Cobro: '+nombreFormaCobro(formaPago)+(formaPago==='mixto'?' · Efectivo: '+money(pagoEfectivo)+' · Transferencia: '+money(pagoTransferencia):formaPago==='credito'?' · Abono: '+money(abono)+' · Saldo: '+money(saldo):formaPago==='cheque'?' · '+detalleDatosCheque({bancoCheque,numeroCheque,titularCheque,fechaCobroCheque}):''));
+  alert('Venta guardada correctamente. '+(retencion?'Total a recibir: '+money(retencion.neto)+' · ':'')+'Cobro: '+nombreFormaCobro(formaPago)+(formaPago==='mixto'?' · Efectivo: '+money(pagoEfectivo)+' · Transferencia: '+money(pagoTransferencia):formaPago==='credito'?' · Abono: '+money(abono)+' · Saldo: '+money(saldo):formaPago==='cheque'?' · '+detalleDatosCheque({bancoCheque,numeroCheque,titularCheque,fechaCobroCheque}):''));
 }
 
 // Caja Bancos: libro separado de la caja diaria de vendedores.
@@ -4231,7 +4329,7 @@ function bancoTransferenciasDisponibles(){
  const lista=[];
  for(const v of db.ventas||[]){
   if(esDevuelta(v.id))continue;
-  const importe=v.formaPago==='transferencia'?Number(v.total||0):v.formaPago==='mixto'?Number(v.pagoTransferencia||0):0;
+  const importe=v.formaPago==='transferencia'?gmcTotalCobrable(v):v.formaPago==='mixto'?Number(v.pagoTransferencia||0):0;
   const clave='venta:'+v.id;
   if(bancoCentavos(importe)>0&&!usadas.has(clave))lista.push({id:clave,fecha:v.fecha||'',valor:bancoCentavos(importe)/100,descripcion:'Venta '+(v.numero||'S/N')+' · '+(v.tercero||'Cliente')});
   (v.abonosPosteriores||[]).forEach((p,i)=>{
@@ -4361,7 +4459,7 @@ function registrosGestionCheques(){
  };
  for(const v of db.ventas||[]){
   const comun={ventaId:v.id,numeroVenta:v.numero||'S/N',cliente:v.tercero||'Cliente',devuelta:esDevuelta(v.id)};
-  if(v.formaPago==='cheque'&&bancoCentavos(v.total)>0)agregar({...comun,id:'cheque:venta:'+v.id,origen:'Venta',fecha:v.fecha||'',valor:bancoCentavos(v.total)/100,bancoCheque:v.bancoCheque||'',numeroCheque:v.numeroCheque||'',titularCheque:v.titularCheque||'',fechaPrevista:v.fechaCobroCheque||''});
+  if(v.formaPago==='cheque'&&bancoCentavos(gmcTotalCobrable(v))>0)agregar({...comun,id:'cheque:venta:'+v.id,origen:'Venta',fecha:v.fecha||'',valor:bancoCentavos(gmcTotalCobrable(v))/100,bancoCheque:v.bancoCheque||'',numeroCheque:v.numeroCheque||'',titularCheque:v.titularCheque||'',fechaPrevista:v.fechaCobroCheque||''});
   (v.abonosPosteriores||[]).forEach((a,i)=>{
    if(a.formaPago==='cheque'&&bancoCentavos(a.valor)>0)agregar({...comun,id:'cheque:abono:'+v.id+':'+i,origen:'Abono de crédito',fecha:a.fecha||v.fecha||'',valor:bancoCentavos(a.valor)/100,bancoCheque:a.bancoCheque||'',numeroCheque:a.numeroCheque||'',titularCheque:a.titularCheque||'',fechaPrevista:a.fechaCobroCheque||''});
   });
@@ -4826,7 +4924,7 @@ function resumenCierreUsuario(fecha,usuario,usuarioId='',incluirVentaAdminPostCi
  const gastosOperativos=redondeoCierre(detalleGastosOperativos.reduce((a,g)=>a+Number(g.valor||0),0));
  const r={fecha,usuario,gastosOperativos,detalleGastosOperativos,ventasNetas:0,ventas:0,numVentas:ventas.length,efectivoVentas:0,transferencias:0,chequesVentas:0,chequesAbonos:0,chequesRecibidos:0,chequesDetalle:[],abonosPosterioresEfectivo:0,abonosPosterioresTransferencia:0,ventasCredito:0,abonosIniciales:0,abonosPosteriores:0,sinFormaCobro:0,saldoCreditoDia:0,detalleVentas:ventas};
  for(const v of ventas){
-   const total=importeCierre(v.total);r.ventas+=total;
+   const total=gmcTotalCobrable(v);r.ventas+=total;
    if(v.formaPago==='efectivo')r.efectivoVentas+=total;
    else if(v.formaPago==='transferencia')r.transferencias+=total;
    else if(v.formaPago==='mixto'){
@@ -4883,6 +4981,8 @@ function resumenCierreUsuario(fecha,usuario,usuarioId='',incluirVentaAdminPostCi
    }else r.abonosPosterioresEfectivo+=valor;
   }
  }
+ r.totalFacturado=redondeoCierre(ventas.reduce((n,v)=>n+Number(v.total||0),0));
+ r.totalRetenido=redondeoCierre(ventas.reduce((n,v)=>n+Number(v.retencion?.retTotal||0),0));
  r.transferencias+=r.abonosPosterioresTransferencia;
  for(const k of ['ventas','efectivoVentas','transferencias','chequesVentas','chequesAbonos','abonosPosterioresEfectivo','abonosPosterioresTransferencia','ventasCredito','abonosIniciales','abonosPosteriores','sinFormaCobro','saldoCreditoDia'])r[k]=redondeoCierre(r[k]);
  r.abonosCredito=redondeoCierre(r.abonosIniciales+r.abonosPosteriores);
@@ -4911,6 +5011,8 @@ function resumenCierreGeneral(fecha){
    r.detalleVentas.push(...parcial.detalleVentas);
    r.chequesDetalle.push(...parcial.chequesDetalle.map(c=>({...c,usuario})));
  }
+ r.totalFacturado=redondeoCierre(r.detalleVentas.reduce((n,v)=>n+Number(v.total||0),0));
+ r.totalRetenido=redondeoCierre(r.detalleVentas.reduce((n,v)=>n+Number(v.retencion?.retTotal||0),0));
  // El cierre general toma cada gasto registrado una única vez, independientemente de cambios en el nombre del usuario.
  r.detalleGastosOperativos=(db.gastosOperativosUsuarios||[]).filter(g=>g.fecha===fecha).map(g=>({...g,usuario:usuarioGastoOperativo(g)}));
  r.gastosOperativos=redondeoCierre(r.detalleGastosOperativos.reduce((total,g)=>total+Number(g.valor||0),0));
@@ -4966,11 +5068,11 @@ function previewCierreDia(){
  document.getElementById('cEfectivoCierre').value=r.efectivoEsperado.toFixed(2);
  const ef=String(document.getElementById('cEfectivo').value).trim();
  const contado=ef===''?null:Number(ef);
- panel.innerHTML=`<div class="metric-line"><span>${general?'Cierre general':'Usuario'} · Fecha</span><b>${esc(general?NOMBRE_CIERRE_GENERAL:usuario)} · ${esc(fecha)}</b></div>${general?`<div class="metric-line"><span>Usuarios con operaciones hoy</span><b>${r.numUsuarios}</b></div>`:''}<div class="metric-line cierre-egreso"><span>Gastos operativos descontados</span><b>${money(r.gastosOperativos)}</b></div><div class="metric-line"><span>Efectivo (ventas y abonos)</span><b>${money(redondeoCierre(r.efectivoVentas+r.abonosIniciales+r.abonosPosterioresEfectivo))}</b></div><div class="metric-line"><span>Transferencias</span><b>${money(r.transferencias)}</b></div><div class="metric-line"><span>Cheques</span><b>${money(r.chequesRecibidos)}</b></div><div class="metric-line"><strong>Total (efectivo + transferencias + cheques − gastos)</strong><b>${money(redondeoCierre(r.efectivoVentas+r.abonosIniciales+r.abonosPosterioresEfectivo+r.transferencias+r.chequesRecibidos-r.gastosOperativos))}</b></div>${r.sinFormaCobro?`<div class="metric-line"><span>Ventas sin forma registrada</span><b>${money(r.sinFormaCobro)}</b></div>`:''}${contado!==null&&Number.isFinite(contado)&&contado>=0?`<div class="metric-line"><strong>Cuadre de caja</strong><b class="${redondeoCierre(contado-r.efectivoEsperado)===0?'success':'danger'}">${redondeoCierre(contado-r.efectivoEsperado)===0?'CUADRADO':'DIFERENCIA '+money(redondeoCierre(contado-r.efectivoEsperado))}</b></div>`:''}${detalleChequesCierreHtml(r.chequesDetalle)}${detalleGastosOperativosCierreHtml(r.detalleGastosOperativos)}`;
+ panel.innerHTML=`<div class="metric-line"><span>${general?'Cierre general':'Usuario'} · Fecha</span><b>${esc(general?NOMBRE_CIERRE_GENERAL:usuario)} · ${esc(fecha)}</b></div>${general?`<div class="metric-line"><span>Usuarios con operaciones hoy</span><b>${r.numUsuarios}</b></div>`:''}<div class="metric-line cierre-egreso"><span>Gastos operativos descontados</span><b>${money(r.gastosOperativos)}</b></div><div class="metric-line"><span>Efectivo (ventas y abonos)</span><b>${money(redondeoCierre(r.efectivoVentas+r.abonosIniciales+r.abonosPosterioresEfectivo))}</b></div><div class="metric-line"><span>Transferencias</span><b>${money(r.transferencias)}</b></div><div class="metric-line"><span>Cheques</span><b>${money(r.chequesRecibidos)}</b></div><div class="metric-line"><strong>Total (efectivo + transferencias + cheques − gastos)</strong><b>${money(redondeoCierre(r.efectivoVentas+r.abonosIniciales+r.abonosPosterioresEfectivo+r.transferencias+r.chequesRecibidos-r.gastosOperativos))}</b></div>${r.sinFormaCobro?`<div class="metric-line"><span>Ventas sin forma registrada</span><b>${money(r.sinFormaCobro)}</b></div>`:''}${contado!==null&&Number.isFinite(contado)&&contado>=0?`<div class="metric-line"><strong>Cuadre de caja</strong><b class="${redondeoCierre(contado-r.efectivoEsperado)===0?'success':'danger'}">${redondeoCierre(contado-r.efectivoEsperado)===0?'CUADRADO':'DIFERENCIA '+money(redondeoCierre(contado-r.efectivoEsperado))}</b></div>`:''}${gmcRetencionResumenCierre(r)}${detalleChequesCierreHtml(r.chequesDetalle)}${detalleGastosOperativosCierreHtml(r.detalleGastosOperativos)}`;
  const pagina=gmcCierrePagina15(gmcOrdenVentasCierre15(r.detalleVentas),gmcCierreVentasPagina15);
  gmcCierreVentasPagina15=pagina.pagina;
  if(pag)pag.innerHTML=gmcCierrePaginador15(pagina,'ventas');
- detalle.innerHTML=pagina.items.map(v=>`<tr><td>${esc(v.numero||'S/N')}</td><td>${esc(nombreUsuarioCierre(v))}</td><td>${esc(v.tercero||'Consumidor final')}</td><td>${esc(detalleFormaCobro(v))}</td><td>${money(v.total)}</td><td class="cierre-abono">${v.formaPago==='credito'?money(v.abonoInicial??(importeCierre(v.abono)-(v.abonosPosteriores||[]).reduce((a,p)=>a+importeCierre(p.valor),0))):'—'}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">Sin ventas para el cierre seleccionado hoy</td></tr>';
+ detalle.innerHTML=pagina.items.map(v=>`<tr><td>${esc(v.numero||'S/N')}</td><td>${esc(nombreUsuarioCierre(v))}</td><td>${esc(v.tercero||'Consumidor final')}</td><td>${esc(detalleFormaCobro(v))}</td><td>${money(gmcTotalCobrable(v))}${v.retencion?`<br><small>Factura: ${money(v.total)} · Retenido: ${money(v.retencion.retTotal)}</small>`:''}</td><td class="cierre-abono">${v.formaPago==='credito'?money(v.abonoInicial??(importeCierre(v.abono)-(v.abonosPosteriores||[]).reduce((a,p)=>a+importeCierre(p.valor),0))):'—'}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">Sin ventas para el cierre seleccionado hoy</td></tr>';
 }
 // Copia de detalle para imprimir el cierre sin recalcular sus importes históricos.
 function detalleVentasImpresionCierre(ventas){
@@ -4995,7 +5097,7 @@ function generarCierre(){
  const efectivoCampo=document.getElementById('cEfectivo').value.trim();
  const efectivo=efectivoCampo===''?null:Number(efectivoCampo);
  if(efectivo===null||!Number.isFinite(efectivo)||efectivo<0||Math.abs(efectivo-redondeoCierre(efectivo))>0.0000001)return alert('Ingrese el efectivo recibido en dólares, con máximo dos decimales. Si no recibió efectivo, ingrese 0.');
- const c={id:uid(),fecha,usuario,creado:new Date().toISOString(),ventas:r.ventas,gastosOperativos:r.gastosOperativos,ventasNetas:r.ventasNetas,detalleGastosOperativos:r.detalleGastosOperativos,numVentas:r.numVentas,efectivoVentas:r.efectivoVentas,transferencias:r.transferencias,chequesRecibidos:r.chequesRecibidos,chequesVentas:r.chequesVentas,chequesAbonos:r.chequesAbonos,chequesDetalle:r.chequesDetalle,abonosPosterioresEfectivo:r.abonosPosterioresEfectivo,abonosPosterioresTransferencia:r.abonosPosterioresTransferencia,ventasCredito:r.ventasCredito,abonosIniciales:r.abonosIniciales,abonosPosteriores:r.abonosPosteriores,abonosCredito:r.abonosCredito,efectivoEsperado:r.efectivoEsperado,sinFormaCobro:r.sinFormaCobro,saldoCreditoDia:r.saldoCreditoDia,efectivo,diferencia:efectivo===null?null:redondeoCierre(efectivo-r.efectivoEsperado),obs:document.getElementById('cObs').value.trim()};
+ const c={id:uid(),fecha,usuario,creado:new Date().toISOString(),ventas:r.ventas,totalFacturado:r.totalFacturado,totalRetenido:r.totalRetenido,gastosOperativos:r.gastosOperativos,ventasNetas:r.ventasNetas,detalleGastosOperativos:r.detalleGastosOperativos,numVentas:r.numVentas,efectivoVentas:r.efectivoVentas,transferencias:r.transferencias,chequesRecibidos:r.chequesRecibidos,chequesVentas:r.chequesVentas,chequesAbonos:r.chequesAbonos,chequesDetalle:r.chequesDetalle,abonosPosterioresEfectivo:r.abonosPosterioresEfectivo,abonosPosterioresTransferencia:r.abonosPosterioresTransferencia,ventasCredito:r.ventasCredito,abonosIniciales:r.abonosIniciales,abonosPosteriores:r.abonosPosteriores,abonosCredito:r.abonosCredito,efectivoEsperado:r.efectivoEsperado,sinFormaCobro:r.sinFormaCobro,saldoCreditoDia:r.saldoCreditoDia,efectivo,diferencia:efectivo===null?null:redondeoCierre(efectivo-r.efectivoEsperado),obs:document.getElementById('cObs').value.trim()};
  if(general){c.tipo='general';c.numUsuarios=r.numUsuarios;}
  else {const u=cargarUsuarios().find(x=>x.usuario===seleccion);if(u){if(cierreHechoHoyUsuario(u.id))return alert('Este usuario ya hizo su cierre de caja hoy');c.usuarioId=u.id;c.stockDevuelto=devolverSobrantesUsuario(u.id,fecha);c.tipo='individual';}}
  c.detalleImpresion=detalleVentasImpresionCierre(r.detalleVentas);
@@ -5007,7 +5109,7 @@ function renderMiCierre(){
  const hoy=fechaSistemaCierre(),r=resumenCierreUsuario(hoy,usuarioActual.usuario,usuarioActual.id),terminado=cierreHechoHoyUsuario(usuarioActual.id);
  const activos=stockPendienteUsuario(usuarioActual.id);
  const cont=document.getElementById('miCierreEfectivo'),dato=cont.value.trim(),contado=dato===''?null:Number(dato);
- panel.innerHTML=`<div class="metric-line"><span>Usuario · Fecha</span><b>${esc(usuarioActual.usuario)} · ${hoy}</b></div><div class="metric-line cierre-egreso"><span>Gastos operativos descontados</span><b>${money(r.gastosOperativos)}</b></div><div class="metric-line"><span>Efectivo (ventas y abonos)</span><b>${money(redondeoCierre(r.efectivoVentas+r.abonosIniciales+r.abonosPosterioresEfectivo))}</b></div><div class="metric-line"><span>Transferencias</span><b>${money(r.transferencias)}</b></div><div class="metric-line"><span>Cheques</span><b>${money(r.chequesRecibidos)}</b></div><div class="metric-line"><strong>Total (efectivo + transferencias + cheques − gastos)</strong><b>${money(redondeoCierre(r.efectivoVentas+r.abonosIniciales+r.abonosPosterioresEfectivo+r.transferencias+r.chequesRecibidos-r.gastosOperativos))}</b></div>${contado!==null&&Number.isFinite(contado)?`<div class="metric-line"><span>Diferencia de efectivo</span><b>${money(contado-r.efectivoEsperado)}</b></div>`:''}${detalleChequesCierreHtml(r.chequesDetalle)}${detalleGastosOperativosCierreHtml(r.detalleGastosOperativos)}${terminado?'<p class="note">Caja cerrada por hoy. Los sobrantes ya se devolvieron al inventario central.</p>':''}`;
+ panel.innerHTML=`<div class="metric-line"><span>Usuario · Fecha</span><b>${esc(usuarioActual.usuario)} · ${hoy}</b></div><div class="metric-line cierre-egreso"><span>Gastos operativos descontados</span><b>${money(r.gastosOperativos)}</b></div><div class="metric-line"><span>Efectivo (ventas y abonos)</span><b>${money(redondeoCierre(r.efectivoVentas+r.abonosIniciales+r.abonosPosterioresEfectivo))}</b></div><div class="metric-line"><span>Transferencias</span><b>${money(r.transferencias)}</b></div><div class="metric-line"><span>Cheques</span><b>${money(r.chequesRecibidos)}</b></div><div class="metric-line"><strong>Total (efectivo + transferencias + cheques − gastos)</strong><b>${money(redondeoCierre(r.efectivoVentas+r.abonosIniciales+r.abonosPosterioresEfectivo+r.transferencias+r.chequesRecibidos-r.gastosOperativos))}</b></div>${contado!==null&&Number.isFinite(contado)?`<div class="metric-line"><span>Diferencia de efectivo</span><b>${money(contado-r.efectivoEsperado)}</b></div>`:''}${gmcRetencionResumenCierre(r)}${detalleChequesCierreHtml(r.chequesDetalle)}${detalleGastosOperativosCierreHtml(r.detalleGastosOperativos)}${terminado?'<p class="note">Caja cerrada por hoy. Los sobrantes ya se devolvieron al inventario central.</p>':''}`;
  tabla.innerHTML=(terminado?(db.stockUsuarios||[]).filter(a=>a.usuarioId===usuarioActual.id&&a.fechaCierre===hoy):activos).map(a=>`<tr><td>${esc(a.nombre)}</td><td>${Number(a.cantidad||0)}</td><td>${Math.max(0,Number(a.cantidad||0)-Number(a.restante||0)-Number(a.devuelto||0)).toFixed(2)}</td><td>${a.estado==='cerrada'?Number(a.devuelto||0).toFixed(2):Number(a.restante||0).toFixed(2)}</td></tr>`).join('')||'<tr><td colspan="4" class="empty">Sin productos asignados</td></tr>';
  if(boton){boton.disabled=terminado;boton.textContent=terminado?'Mi caja está cerrada':'Cerrar mi caja y devolver sobrantes'}
  const reimpresion=document.getElementById('btnImprimirMiCierre');
@@ -5024,7 +5126,7 @@ function generarMiCierre(){
  const r=resumenCierreUsuario(fecha,u.usuario,u.id),activos=stockPendienteUsuario(u.id),sobrante=activos.reduce((n,a)=>n+Number(a.restante||0),0);
  if(!confirm('¿Finalizar la caja de '+u.usuario+'? Se devolverán '+sobrante.toFixed(2)+' unidades sobrantes al inventario central. No podrá registrar más ventas hoy.'))return;
  const devueltos=devolverSobrantesUsuario(u.id,fecha);
- const c={id:uid(),tipo:'personal',usuarioId:u.id,fecha,usuario:u.usuario,creado:new Date().toISOString(),ventas:r.ventas,gastosOperativos:r.gastosOperativos,ventasNetas:r.ventasNetas,detalleGastosOperativos:r.detalleGastosOperativos,numVentas:r.numVentas,efectivoVentas:r.efectivoVentas,transferencias:r.transferencias,chequesRecibidos:r.chequesRecibidos,chequesVentas:r.chequesVentas,chequesAbonos:r.chequesAbonos,chequesDetalle:r.chequesDetalle,abonosPosterioresEfectivo:r.abonosPosterioresEfectivo,abonosPosterioresTransferencia:r.abonosPosterioresTransferencia,ventasCredito:r.ventasCredito,abonosIniciales:r.abonosIniciales,abonosPosteriores:r.abonosPosteriores,abonosCredito:r.abonosCredito,efectivoEsperado:r.efectivoEsperado,sinFormaCobro:r.sinFormaCobro,saldoCreditoDia:r.saldoCreditoDia,efectivo:contado,diferencia:contado===null?null:redondeoCierre(contado-r.efectivoEsperado),obs:document.getElementById('miCierreObs').value.trim(),stockDevuelto:devueltos};
+ const c={id:uid(),tipo:'personal',usuarioId:u.id,fecha,usuario:u.usuario,creado:new Date().toISOString(),ventas:r.ventas,totalFacturado:r.totalFacturado,totalRetenido:r.totalRetenido,gastosOperativos:r.gastosOperativos,ventasNetas:r.ventasNetas,detalleGastosOperativos:r.detalleGastosOperativos,numVentas:r.numVentas,efectivoVentas:r.efectivoVentas,transferencias:r.transferencias,chequesRecibidos:r.chequesRecibidos,chequesVentas:r.chequesVentas,chequesAbonos:r.chequesAbonos,chequesDetalle:r.chequesDetalle,abonosPosterioresEfectivo:r.abonosPosterioresEfectivo,abonosPosterioresTransferencia:r.abonosPosterioresTransferencia,ventasCredito:r.ventasCredito,abonosIniciales:r.abonosIniciales,abonosPosteriores:r.abonosPosteriores,abonosCredito:r.abonosCredito,efectivoEsperado:r.efectivoEsperado,sinFormaCobro:r.sinFormaCobro,saldoCreditoDia:r.saldoCreditoDia,efectivo:contado,diferencia:contado===null?null:redondeoCierre(contado-r.efectivoEsperado),obs:document.getElementById('miCierreObs').value.trim(),stockDevuelto:devueltos};
  c.detalleImpresion=detalleVentasImpresionCierre(r.detalleVentas);
  db.cierres.push(c);audit('CIERRE PERSONAL Y RETORNO STOCK',fecha+' · '+u.usuario+' · '+sobrante);save();ofrecerImpresionCierre(c,'Caja cerrada. El sobrante ha regresado al inventario central.');
 }
@@ -5132,7 +5234,7 @@ function verCierre(id){
  const c=db.cierres.find(x=>x.id===id);if(!c)return;
  const nuevo=Object.prototype.hasOwnProperty.call(c,'efectivoEsperado');
  if(!nuevo){openModal('Cierre '+c.fecha,`<div class="metric-line"><span>Ventas</span><b>${money(c.ventas)}</b></div><div class="metric-line cierre-egreso"><span>Costo</span><b>${money(c.costo)}</b></div><div class="metric-line cierre-egreso"><span>Gastos</span><b>${money(c.gastos)}</b></div><div class="metric-line"><span>Utilidad</span><b>${money(c.utilidad)}</b></div><div class="metric-line cierre-egreso"><span>Compras</span><b>${money(c.compras)}</b></div><p><b>Observaciones:</b> ${esc(c.obs||'—')}</p>${gmcStockHistoricoCierreHtml(c)}`);return;}
- openModal('Cierre '+c.fecha+' · '+c.usuario,`<div class="metric-line"><span>Usuario</span><b>${esc(c.usuario)}</b></div>${c.gastosOperativos!=null?`<div class="metric-line cierre-egreso"><span>Gastos operativos descontados</span><b>${money(c.gastosOperativos)}</b></div>`:''}<div class="metric-line"><span>Efectivo (ventas y abonos)</span><b>${money(redondeoCierre(Number(c.efectivoVentas||0)+Number(c.abonosIniciales||0)+Number(c.abonosPosterioresEfectivo||0)))}</b></div><div class="metric-line"><span>Transferencias</span><b>${money(c.transferencias)}</b></div>${c.chequesRecibidos!=null?`<div class="metric-line"><span>Cheques</span><b>${money(c.chequesRecibidos)}</b></div>`:''}${c.sinFormaCobro?`<div class="metric-line"><span>Ventas sin forma identificada</span><b>${money(c.sinFormaCobro)}</b></div>`:''}<div class="metric-line"><span>${c.tipo==='personal'?'Efectivo contado':'Efectivo real (efectivo recibido)'}</span><b>${c.efectivo===null?'—':money(c.efectivo)}</b></div><div class="metric-line"><span>Diferencia</span><b>${c.diferencia===null?'—':money(c.diferencia)}</b></div>${detalleChequesCierreHtml(c.chequesDetalle)}${detalleGastosOperativosCierreHtml(c.detalleGastosOperativos)}<p><b>Observaciones:</b> ${esc(c.obs||'—')}</p>${gmcStockHistoricoCierreHtml(c)}`);
+ openModal('Cierre '+c.fecha+' · '+c.usuario,`<div class="metric-line"><span>Usuario</span><b>${esc(c.usuario)}</b></div>${c.gastosOperativos!=null?`<div class="metric-line cierre-egreso"><span>Gastos operativos descontados</span><b>${money(c.gastosOperativos)}</b></div>`:''}<div class="metric-line"><span>Efectivo (ventas y abonos)</span><b>${money(redondeoCierre(Number(c.efectivoVentas||0)+Number(c.abonosIniciales||0)+Number(c.abonosPosterioresEfectivo||0)))}</b></div><div class="metric-line"><span>Transferencias</span><b>${money(c.transferencias)}</b></div>${c.chequesRecibidos!=null?`<div class="metric-line"><span>Cheques</span><b>${money(c.chequesRecibidos)}</b></div>`:''}${c.sinFormaCobro?`<div class="metric-line"><span>Ventas sin forma identificada</span><b>${money(c.sinFormaCobro)}</b></div>`:''}<div class="metric-line"><span>${c.tipo==='personal'?'Efectivo contado':'Efectivo real (efectivo recibido)'}</span><b>${c.efectivo===null?'—':money(c.efectivo)}</b></div><div class="metric-line"><span>Diferencia</span><b>${c.diferencia===null?'—':money(c.diferencia)}</b></div>${gmcRetencionResumenCierre(c)}${detalleChequesCierreHtml(c.chequesDetalle)}${detalleGastosOperativosCierreHtml(c.detalleGastosOperativos)}<p><b>Observaciones:</b> ${esc(c.obs||'—')}</p>${gmcStockHistoricoCierreHtml(c)}`);
 }
 // Informe imprimible del cierre guardado, independiente del estado de los filtros actuales.
 function imprimirCierre(id){
@@ -5146,7 +5248,7 @@ function imprimirCierre(id){
  const n=v=>v==null?'—':money(v);
  const tipo=c.tipo==='general'?'General':c.tipo==='personal'?'Personal':c.tipo==='individual'?'Por usuario':'Registrado';
  const desglose=nuevo?
-   fila('Ventas del día'+(c.numVentas!=null?' ('+Number(c.numVentas)+')':''),n(c.ventas))+
+   fila('Ventas del día'+(c.numVentas!=null?' ('+Number(c.numVentas)+')':''),n(c.ventas))+(c.totalRetenido?fila('Total facturado',n(c.totalFacturado))+fila('Total retenido (no ingresa a caja)',n(c.totalRetenido)):'')+
    (c.gastosOperativos!=null?fila('Gastos operativos descontados',n(c.gastosOperativos),false,'cierre-egreso')+fila('Ventas netas (ventas - gastos operativos)',n(c.ventasNetas),true):'')+
    fila('Ventas cobradas en efectivo',n(c.efectivoVentas))+
    fila('Efectivo de ventas y abonos antes de gastos',n(redondeoCierre(Number(c.efectivoVentas||0)+Number(c.abonosIniciales||0)+Number(c.abonosPosterioresEfectivo||0))))+
@@ -5164,7 +5266,7 @@ function imprimirCierre(id){
    fila('Ventas',n(c.ventas))+fila('Costo',n(c.costo),false,'cierre-egreso')+fila('Gastos',n(c.gastos),false,'cierre-egreso')+
    fila('Utilidad',n(c.utilidad))+fila('Compras',n(c.compras),false,'cierre-egreso');
  const detalle=Array.isArray(c.detalleImpresion)?c.detalleImpresion:[];
- const tablaVentas=detalle.length?`<h2>Detalle de ventas del cierre (${detalle.length})</h2><table><thead><tr><th>Venta</th><th>Vendedor</th><th>Cliente</th><th>Forma de cobro</th><th class="valor">Total</th><th class="valor cierre-abono">Abono inicial</th></tr></thead><tbody>${detalle.map(v=>`<tr><td>${esc(v.numero)}</td><td>${esc(v.usuario)}</td><td>${esc(v.cliente)}</td><td>${esc(v.forma)}</td><td class="valor">${money(v.total)}</td><td class="valor cierre-abono">${v.abonoInicial==null?'—':money(v.abonoInicial)}</td></tr>`).join('')}</tbody></table>`:'';
+ const tablaVentas=detalle.length?`<h2>Detalle de ventas del cierre (${detalle.length})</h2><table><thead><tr><th>Venta</th><th>Vendedor</th><th>Cliente</th><th>Forma de cobro</th><th class="valor">Total</th><th class="valor cierre-abono">Abono inicial</th></tr></thead><tbody>${detalle.map(v=>`<tr><td>${esc(v.numero)}</td><td>${esc(v.usuario)}</td><td>${esc(v.cliente)}</td><td>${esc(v.forma)}</td><td class="valor">${money(v.total)}${v.retencion?`<br>Factura: ${money(v.retencion.bruto)}<br>Retenido: ${money(v.retencion.retTotal)}`:''}</td><td class="valor cierre-abono">${v.abonoInicial==null?'—':money(v.abonoInicial)}</td></tr>`).join('')}</tbody></table>`:'';
  const devueltos=Array.isArray(c.stockDevuelto)?c.stockDevuelto:[];
  const tablaStock=adminAutenticado?gmcStockHistoricoCierreHtml(c,true):devueltos.length?`<h2>Productos sobrantes devueltos al inventario</h2><table><thead><tr><th>Producto</th><th class="valor">Cantidad devuelta</th></tr></thead><tbody>${devueltos.map(x=>`<tr><td>${esc(x.nombre||'Producto')}</td><td class="valor">${esc(Number(x.cantidad||0).toFixed(2))}</td></tr>`).join('')}</tbody></table>`:'';
  const tablaGastosOperativos=Array.isArray(c.detalleGastosOperativos)&&c.detalleGastosOperativos.length?`<h2>Detalle de gastos operativos descontados</h2><table><thead><tr><th>Vendedor</th><th>Concepto</th><th>Observaciones</th><th class="valor cierre-egreso">Importe</th></tr></thead><tbody>${c.detalleGastosOperativos.map(g=>`<tr><td>${esc(g.usuario||'')}</td><td>${esc(g.concepto||'')}</td><td>${esc(g.observaciones||'—')}</td><td class="valor cierre-egreso">${money(g.valor)}</td></tr>`).join('')}</tbody></table>`:'';
@@ -5459,7 +5561,7 @@ function gmcMovCobradoHoy(v,fecha){
    total+=Number(abono.valor||0);
   }
  }else if(['efectivo','transferencia','mixto','cheque'].includes(v.formaPago)){
-  total=Number(v.total||0);
+  total=gmcTotalCobrable(v);
  }
  return Math.round(Math.max(0,total)*100)/100;
 }
@@ -5508,7 +5610,7 @@ function gmcMovAbrirFactura(id){
  if(!v)return alert('Esta factura no corresponde a tus ventas de hoy o ya no está disponible.');
  const lineas=(Array.isArray(v.lineas)?v.lineas:[]).map(l=>'<tr><td>'+esc(l.nombre||'Producto')+'</td><td>'+esc(l.cantidad)+'</td><td>'+money(l.precio)+'</td><td>'+money(l.descuento||0)+'</td><td><b>'+money(l.total)+'</b></td></tr>').join('');
  const credito=v.formaPago==='credito'?resumenAbonosVentaCredito(v):null;
- const cobradoTotal=credito?credito.total:['efectivo','transferencia','mixto','cheque'].includes(v.formaPago)?Number(v.total||0):Number(v.abono||0);
+ const cobradoTotal=credito?credito.total:['efectivo','transferencia','mixto','cheque'].includes(v.formaPago)?gmcTotalCobrable(v):Number(v.abono||0);
  const saldo=credito?credito.saldo:saldoCredito(v);
  const devuelta=esDevuelta(v.id);
  openModal('Detalle completo de factura · '+(v.numero||'S/N'),
@@ -5518,6 +5620,7 @@ function gmcMovAbrirFactura(id){
   '<div class="table-wrap"><table><thead><tr><th>Producto</th><th>Cantidad</th><th>Precio</th><th>Desc.</th><th>Total</th></tr></thead><tbody>'+
   (lineas||'<tr><td colspan="5">No hay detalle de productos disponible.</td></tr>')+'</tbody></table></div>'+
   '<div class="gmc-hoy-modal-fila"><span>Total factura</span><b>'+money(v.total)+'</b></div>'+
+  gmcRetencionDetalleHtml(v)+
   '<div class="gmc-hoy-modal-fila"><span>Cobrado hoy por mí</span><b>'+money(gmcMovCobradoHoy(v,today()))+'</b></div>'+
   '<div class="gmc-hoy-modal-fila"><span>Total cobrado registrado en la factura</span><b>'+money(cobradoTotal)+'</b></div>'+
   '<div class="gmc-hoy-modal-fila"><span>Saldo pendiente</span><b>'+money(saldo)+'</b></div>'+
@@ -6775,7 +6878,7 @@ async function gmcEjecutarVentaFirestore(pendiente){
  const vendedorACargo=atribuir||delegar;
  if(vendedorACargo&&(!adminAutenticado||firebaseRolGMC!=='admin'||!d.operadorVentaUid||d.operadorVentaUid!==u.uid||d.origenStock!=='central'||d.fecha!==today()||String(d.usuarioVentaId||'')===u.uid||atribuir&&delegar))throw Error('Datos de venta asignada al vendedor inválidos. No se guardó.');
  if(atribuir&&d.cierreVendedorId!==d.usuarioVentaId+'_'+d.fecha)throw Error('La referencia al cierre del vendedor no coincide.');
- if(delegar&&(d.cierreVendedorId||d.formaPago!=='credito'||Number(d.abono)!==0||Number(d.abonoInicial)!==0||Number(d.saldo)!==Number(d.total)))throw Error('La venta delegada exige crédito sin abono inicial y un vendedor con caja abierta.');
+ if(delegar&&(d.cierreVendedorId||d.formaPago!=='credito'||Number(d.abono)!==0||Number(d.abonoInicial)!==0||Number(d.saldo)!==gmcTotalCobrable(d)))throw Error('La venta delegada exige crédito sin abono inicial y un vendedor con caja abierta.');
  if(vendedor&&!usuarioActual)throw Error('La sesión del vendedor cambió.');
  if(pendiente.rol!==firebaseRolGMC)throw Error('La cuenta o el rol actual no corresponde a esta venta pendiente.');
  gmcVentaEnCurso=true;
@@ -6896,7 +6999,9 @@ window.gmcGuardarVentaRapidaFirebase=async()=>{
   const selector=abierto?document.getElementById('cobroMetodo'):null;
   if(!selector)return abrirCobroVentaRapida();
   const formaPago=selector.value;if(!['efectivo','transferencia','mixto','credito','cheque'].includes(formaPago))throw Error('Forma de cobro no válida.');
-  const total=gmcMonto2(ventaRapidaLineas.reduce((a,l)=>a+Number(l.total||0),0));
+  const bruto=gmcMonto2(ventaRapidaLineas.reduce((a,l)=>a+Number(l.total||0),0));
+  const retencion=gmcRetencionVentaLocal(bruto);
+  const total=retencion?gmcTotalCobrable({total:bruto,retencion}):bruto;
   let pagoEfectivo=0,pagoTransferencia=0;
   if(formaPago==='mixto'){
    pagoEfectivo=Number(document.getElementById('cobroMixtoEfectivo')?.value);
@@ -6907,7 +7012,7 @@ window.gmcGuardarVentaRapidaFirebase=async()=>{
   const datosCheque=formaPago==='cheque'?{fechaCobroCheque:document.getElementById('cobroChequeFecha')?.value||'',bancoCheque:document.getElementById('cobroChequeBanco')?.value.trim()||'',numeroCheque:document.getElementById('cobroChequeNumero')?.value.trim()||'',titularCheque:document.getElementById('cobroChequeTitular')?.value.trim()||''}:{};
   if(formaPago==='cheque'&&(!datosCheque.bancoCheque||!datosCheque.numeroCheque||!datosCheque.titularCheque||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(datosCheque.fechaCobroCheque)||datosCheque.fechaCobroCheque<fechaSistemaCierre()))throw Error('Complete los datos y la fecha prevista de cobro del cheque.');
   const valorAbono=formaPago==='credito'?Number(document.getElementById('cobroAbono')?.value):total;
-  if(!Number.isFinite(valorAbono)||valorAbono<0||valorAbono>total)throw Error('Abono inicial inválido.');
+  if(!Number.isFinite(valorAbono)||valorAbono<0||valorAbono>total||(retencion&&Math.abs(valorAbono*100-Math.round(valorAbono*100))>0.000001))throw Error('Abono inicial inválido.');
   const abono=gmcMonto2(valorAbono),saldo=formaPago==='credito'?gmcMonto2(total-abono):0;
   const c=db.clientes.find(x=>x.id===ventaClienteActivo);
   if(ventaClienteActivo&&!gmcClienteVigente(c))throw Error('El cliente fue retirado del listado activo. Actualice ventas.');
@@ -6917,6 +7022,7 @@ window.gmcGuardarVentaRapidaFirebase=async()=>{
   document.getElementById('rvFecha').value=fechaVenta;
   const atribucion=gmcDatosVentaPostCierre(formaPago,abono,fechaVenta);
   const d={id:gmcIdVentaSeguro(),fecha:fechaVenta,numero:'',terceroId:ventaClienteActivo,tercero:c?.nombre||ventaClienteNombreActivo||'Consumidor final',usuarioVenta:usuarioQueRealizoVenta(),comentario:document.getElementById('rvComentario')?.value.trim()||'',lineas:ventaRapidaLineas.map(x=>({...x})),base:ventaRapidaLineas.reduce((a,l)=>a+Number(l.base||0),0),total,costo:ventaRapidaLineas.reduce((a,l)=>a+Number(l.costo||0)*Number(l.cantidad||0),0),formaPago,abono,saldo,...(formaPago==='mixto'?{pagoEfectivo,pagoTransferencia}:{}),...datosCheque,abonoInicial:formaPago==='credito'?abono:0,abonosPosteriores:[],...(atribucion||{})};
+  if(retencion){d.total=bruto;d.retencion=retencion;}
   await gmcCrearVentaPendiente(d,'rapida');
  }catch(err){alert(err.message||mensajeFirebaseGMC(err));}
 };
@@ -7022,17 +7128,17 @@ window.gmcAbrirCorreccionFormaPago=id=>{
   if(!document.getElementById('historialVentas')?.classList.contains('active'))throw Error('Abra Historial de ventas.');
   const v=db.ventas.find(x=>x.id===id);
   if(!v||v.etapaFirebase!=='etapa5'||esDevuelta(id))throw Error('Factura no disponible.');
-  gmcFormaPagoVista={uid:firebaseAuthGMC.currentUser.uid,id:v.id,revision:Number(v.revision||0),formaAnterior:v.formaPago,total:v.total,abonoAnterior:v.abono,saldoAnterior:v.saldo};
+  gmcFormaPagoVista={uid:firebaseAuthGMC.currentUser.uid,id:v.id,revision:Number(v.revision||0),formaAnterior:v.formaPago,total:v.total,totalCobrable:gmcTotalCobrable(v),abonoAnterior:v.abono,saldoAnterior:v.saldo};
   const formas=['efectivo','transferencia','mixto','credito','cheque'];
   if(!formas.includes(v.formaPago))throw Error('Forma original incompatible.');
-  openModal('Corregir forma de pago · '+(v.numero||'S/N'),`<p><b>Factura:</b> ${esc(v.numero)} · <b>Cliente:</b> ${esc(v.tercero)}<br><b>Total:</b> ${money(v.total)}<br><b>Forma original:</b> ${esc(detalleFormaCobro(v))}</p><p class="note">Corrección exclusiva de la forma de pago. No cambia productos, total, inventario, fecha ni vendedor. Los cierres y cobros vinculados están protegidos.</p><div class="row"><div class="c12"><label>Nueva forma de pago</label><select id="gmcFPForma" onchange="gmcFPActualizar()">${formas.map(f=>`<option value="${f}" ${f===v.formaPago?'selected':''}>${esc(nombreFormaCobro(f))}</option>`).join('')}</select></div><div class="c6" data-gmcfp="mixto"><label>Efectivo ($)</label><input id="gmcFPEfectivo" type="number" min="0.01" step="0.01" value="${esc(v.pagoEfectivo??'')}" oninput="gmcFPActualizar()"></div><div class="c6" data-gmcfp="mixto"><label>Transferencia ($)</label><input id="gmcFPTransferencia" type="number" min="0.01" step="0.01" value="${esc(v.pagoTransferencia??'')}" oninput="gmcFPActualizar()"></div><div class="c6" data-gmcfp="credito"><label>Abono inicial en efectivo ($)</label><input id="gmcFPAbono" type="number" min="0" step="0.01" value="${esc(v.abonoInicial??0)}" oninput="gmcFPActualizar()"></div><div class="c6" data-gmcfp="cheque"><label>Banco emisor</label><input id="gmcFPBanco" maxlength="180" value="${esc(v.bancoCheque||'')}"></div><div class="c6" data-gmcfp="cheque"><label>Número de cheque</label><input id="gmcFPNumero" maxlength="180" value="${esc(v.numeroCheque||'')}"></div><div class="c6" data-gmcfp="cheque"><label>Titular</label><input id="gmcFPTitular" maxlength="180" value="${esc(v.titularCheque||'')}"></div><div class="c6" data-gmcfp="cheque"><label>Fecha prevista de cobro</label><input type="date" id="gmcFPFecha" min="${esc(v.fecha)}" value="${esc(v.fechaCobroCheque||'')}"></div><div class="c12"><p id="gmcFPResumen" class="note" aria-live="polite"></p><label>Motivo obligatorio</label><textarea id="gmcFPMotivo" maxlength="250" placeholder="Motivo de la corrección"></textarea></div></div><div class="actions" style="justify-content:flex-end;margin-top:14px"><button type="button" class="btn btn-light" onclick="editarVenta('${esc(v.id)}')">Volver</button><button type="button" class="btn btn-success" id="gmcFPGuardar" onclick="gmcConfirmarFormaPago()">Confirmar corrección</button></div>`);
+  openModal('Corregir forma de pago · '+(v.numero||'S/N'),`<p><b>Factura:</b> ${esc(v.numero)} · <b>Cliente:</b> ${esc(v.tercero)}<br><b>Total:</b> ${money(v.total)}${v.retencion?`<br><b>Total a recibir:</b> ${money(gmcTotalCobrable(v))}`:''}<br><b>Forma original:</b> ${esc(detalleFormaCobro(v))}</p><p class="note">Corrección exclusiva de la forma de pago. No cambia productos, total, inventario, fecha ni vendedor. Los cierres y cobros vinculados están protegidos.</p><div class="row"><div class="c12"><label>Nueva forma de pago</label><select id="gmcFPForma" onchange="gmcFPActualizar()">${formas.map(f=>`<option value="${f}" ${f===v.formaPago?'selected':''}>${esc(nombreFormaCobro(f))}</option>`).join('')}</select></div><div class="c6" data-gmcfp="mixto"><label>Efectivo ($)</label><input id="gmcFPEfectivo" type="number" min="0.01" step="0.01" value="${esc(v.pagoEfectivo??'')}" oninput="gmcFPActualizar()"></div><div class="c6" data-gmcfp="mixto"><label>Transferencia ($)</label><input id="gmcFPTransferencia" type="number" min="0.01" step="0.01" value="${esc(v.pagoTransferencia??'')}" oninput="gmcFPActualizar()"></div><div class="c6" data-gmcfp="credito"><label>Abono inicial en efectivo ($)</label><input id="gmcFPAbono" type="number" min="0" step="0.01" value="${esc(v.abonoInicial??0)}" oninput="gmcFPActualizar()"></div><div class="c6" data-gmcfp="cheque"><label>Banco emisor</label><input id="gmcFPBanco" maxlength="180" value="${esc(v.bancoCheque||'')}"></div><div class="c6" data-gmcfp="cheque"><label>Número de cheque</label><input id="gmcFPNumero" maxlength="180" value="${esc(v.numeroCheque||'')}"></div><div class="c6" data-gmcfp="cheque"><label>Titular</label><input id="gmcFPTitular" maxlength="180" value="${esc(v.titularCheque||'')}"></div><div class="c6" data-gmcfp="cheque"><label>Fecha prevista de cobro</label><input type="date" id="gmcFPFecha" min="${esc(v.fecha)}" value="${esc(v.fechaCobroCheque||'')}"></div><div class="c12"><p id="gmcFPResumen" class="note" aria-live="polite"></p><label>Motivo obligatorio</label><textarea id="gmcFPMotivo" maxlength="250" placeholder="Motivo de la corrección"></textarea></div></div><div class="actions" style="justify-content:flex-end;margin-top:14px"><button type="button" class="btn btn-light" onclick="editarVenta('${esc(v.id)}')">Volver</button><button type="button" class="btn btn-success" id="gmcFPGuardar" onclick="gmcConfirmarFormaPago()">Confirmar corrección</button></div>`);
   window.gmcFPActualizar();
  }catch(e){alert(e.message||mensajeFirebaseGMC(e));}
 };
 window.gmcFPActualizar=()=>{
  const forma=document.getElementById('gmcFPForma')?.value,info=document.getElementById('gmcFPResumen');if(!info||!gmcFormaPagoVista)return;
  document.querySelectorAll('[data-gmcfp]').forEach(e=>e.style.display=e.dataset.gmcfp===forma?'':'none');
- const total=gmcFormaPagoVista.total;
+ const total=gmcFormaPagoVista.totalCobrable;
  info.textContent=forma==='mixto'?'Total distribuido: '+money(Number(document.getElementById('gmcFPEfectivo').value)+Number(document.getElementById('gmcFPTransferencia').value))+' de '+money(total):forma==='credito'?'Saldo resultante: '+money(total-Number(document.getElementById('gmcFPAbono').value)):forma==='transferencia'?'Transferencia disponible para registro en Caja Bancos si no existe vínculo previo.':'Total de la factura: '+money(total);
 };
 window.gmcConfirmarFormaPago=async()=>{
@@ -7044,8 +7150,8 @@ window.gmcConfirmarFormaPago=async()=>{
   const importe=id=>{const val=value(id),n=Number(val);if(!val.trim()||!Number.isFinite(n)||n<0||Math.abs(n*100-Math.round(n*100))>0.000001)throw Error('Importe inválido.');return n;};
   const formaPago=value('gmcFPForma'),motivo=value('gmcFPMotivo').trim();if(!motivo||motivo.length>250)throw Error('Ingrese el motivo de la corrección.');
   const datos={tipo:'forma_pago',operacionId:gmcIdVentaSeguro(),ventaId:v.id,revision:vista.revision,formaAnterior:vista.formaAnterior,total:vista.total,abonoAnterior:vista.abonoAnterior,saldoAnterior:vista.saldoAnterior,formaPago,motivo};
-  if(formaPago==='mixto'){datos.pagoEfectivo=importe('gmcFPEfectivo');datos.pagoTransferencia=importe('gmcFPTransferencia');if(datos.pagoEfectivo<=0||datos.pagoTransferencia<=0||Math.round(datos.pagoEfectivo*100)+Math.round(datos.pagoTransferencia*100)!==Math.round(v.total*100))throw Error('Ambos importes deben ser positivos y sumar el total.');}
-  if(formaPago==='credito'){datos.abonoInicial=importe('gmcFPAbono');if(datos.abonoInicial>v.total)throw Error('El abono supera el total.');}
+  if(formaPago==='mixto'){datos.pagoEfectivo=importe('gmcFPEfectivo');datos.pagoTransferencia=importe('gmcFPTransferencia');if(datos.pagoEfectivo<=0||datos.pagoTransferencia<=0||Math.round(datos.pagoEfectivo*100)+Math.round(datos.pagoTransferencia*100)!==Math.round(gmcTotalCobrable(v)*100))throw Error('Ambos importes deben ser positivos y sumar el total.');}
+  if(formaPago==='credito'){datos.abonoInicial=importe('gmcFPAbono');if(datos.abonoInicial>gmcTotalCobrable(v))throw Error('El abono supera el total.');}
   if(formaPago==='cheque'){for(const [k,id] of [['bancoCheque','gmcFPBanco'],['numeroCheque','gmcFPNumero'],['titularCheque','gmcFPTitular'],['fechaCobroCheque','gmcFPFecha']]){datos[k]=value(id).trim();if(!datos[k])throw Error('Complete los datos del cheque.');}if(datos.fechaCobroCheque<v.fecha)throw Error('Fecha de cheque anterior a la factura.');}
   if(!confirm('¿Confirmar el cambio de forma de pago de la factura '+v.numero+'? No modifica el total ni el inventario.'))return;
   // Conserva el mismo mecanismo de reintento, sin guardar contraseñas.
@@ -7098,6 +7204,7 @@ window.gmcGuardarEdicionVentaAdmin=async id=>{
  try{
   gmcCorreccionExigir();
   const v=db.ventas.find(x=>x.id===id);if(!v||v.etapaFirebase!=='etapa5'||esDevuelta(id))throw Error('Factura no disponible para corrección.');
+  if(gmcTieneRetencion(v))throw Error('Factura con retención: edición de productos bloqueada. Puede corregir la forma de pago.');
   leerLineasEdicion();
   const motivo=String(document.getElementById('gmcVtaMotivo')?.value||'').trim();
   const clave=document.getElementById('gmcVtaClave')?.value||'';
@@ -7122,7 +7229,7 @@ window.gmcAbrirAnulacionVentaAdmin=id=>{
   const efectivo=v.formaPago==='efectivo'||v.formaPago==='mixto';
   const bancoInterno=['transferencia','mixto'].includes(v.formaPago);
   const nota=bancoInterno?'La factura quedará ANULADA y se revertirá en Caja Bancos únicamente el ingreso interno vinculado, si ya fue registrado. Los productos regresarán a su origen comprobado en Firestore: para ventas del vendedor, exclusivamente a sus asignaciones, sin aumentar el stock central. No se hacen devoluciones en bancos reales ni se modifican cierres confirmados.':'La factura conservará su número y quedará ANULADA, con auditoría. Solo se revierte stock a su origen exacto y se excluyen sus importes de los reportes vigentes. No se modifican cierres confirmados ni se realizan devoluciones bancarias automáticas.';
-  openModal('Anular venta '+(v.numero||'S/N'),`<p><strong>Factura:</strong> ${esc(v.numero)} · <strong>Fecha:</strong> ${esc(v.fecha)}<br><strong>Vendedor:</strong> ${esc(v.usuarioVenta)}<br><strong>Cliente:</strong> ${esc(v.tercero)}<br><strong>Importe:</strong> ${money(v.total)}</p><p class="note">${nota}</p><label>Motivo obligatorio de anulación</label><input id="gmcVtaMotivoBaja" maxlength="250" placeholder="Indique la razón">${efectivo?'<label style="margin-top:12px"><input type="checkbox" id="gmcVtaEfectivoDevuelto" style="width:auto"> Confirmo la devolución física de la parte recibida en efectivo; el aplicativo no realiza pagos físicos.</label>':''}${bancoInterno?'<label style="margin-top:12px"><input type="checkbox" id="gmcVtaBancoInternoConfirmado" style="width:auto"> Confirmo que revisé el cobro bancario INTERNO y autorizo el asiento de reversión si ya existe un depósito vinculado. Esta acción no mueve dinero en bancos reales.</label><label style="margin-top:12px">Contraseña Firebase del administrador</label><input id="gmcVtaClaveBanco" type="password" autocomplete="current-password" placeholder="Contraseña actual">':''}<div class="actions" style="justify-content:flex-end;margin-top:16px"><button type="button" class="btn btn-light" onclick="cerrarModal()">Cancelar</button><button type="button" class="btn btn-danger" onclick="gmcConfirmarAnulacionVentaAdmin('${esc(id)}')">Confirmar anulación</button></div>`);
+  openModal('Anular venta '+(v.numero||'S/N'),`<p><strong>Factura:</strong> ${esc(v.numero)} · <strong>Fecha:</strong> ${esc(v.fecha)}<br><strong>Vendedor:</strong> ${esc(v.usuarioVenta)}<br><strong>Cliente:</strong> ${esc(v.tercero)}<br><strong>Importe:</strong> ${money(v.total)}${v.retencion?`<br><strong>Total a recibir:</strong> ${money(gmcTotalCobrable(v))}`:''}</p><p class="note">${nota}</p><label>Motivo obligatorio de anulación</label><input id="gmcVtaMotivoBaja" maxlength="250" placeholder="Indique la razón">${efectivo?'<label style="margin-top:12px"><input type="checkbox" id="gmcVtaEfectivoDevuelto" style="width:auto"> Confirmo la devolución física de la parte recibida en efectivo; el aplicativo no realiza pagos físicos.</label>':''}${bancoInterno?'<label style="margin-top:12px"><input type="checkbox" id="gmcVtaBancoInternoConfirmado" style="width:auto"> Confirmo que revisé el cobro bancario INTERNO y autorizo el asiento de reversión si ya existe un depósito vinculado. Esta acción no mueve dinero en bancos reales.</label><label style="margin-top:12px">Contraseña Firebase del administrador</label><input id="gmcVtaClaveBanco" type="password" autocomplete="current-password" placeholder="Contraseña actual">':''}<div class="actions" style="justify-content:flex-end;margin-top:16px"><button type="button" class="btn btn-light" onclick="cerrarModal()">Cancelar</button><button type="button" class="btn btn-danger" onclick="gmcConfirmarAnulacionVentaAdmin('${esc(id)}')">Confirmar anulación</button></div>`);
  }catch(e){alert(e.message||mensajeFirebaseGMC(e));}
 };
 window.gmcConfirmarAnulacionVentaAdmin=async id=>{
@@ -7224,7 +7331,7 @@ async function gmcProcesarAbonoPendiente(pendiente){
    const saldoCent=gmcCentavosAbono(v.saldo),pagadoCent=gmcCentavosAbono(v.abono||0),monto=gmcCentavosAbono(pendiente.abono.valor);
    if(!Number.isSafeInteger(saldoCent)||!Number.isSafeInteger(pagadoCent)||!Number.isSafeInteger(monto)||monto<=0||monto>saldoCent)
     throw Error('El saldo fue modificado o resulta insuficiente. Revise la factura antes de abonar. No se registró un nuevo cobro.');
-   if(gmcCentavosAbono(v.total)!==saldoCent+pagadoCent)throw Error('La factura no está cuadrada: total, saldo y abonos no coinciden.');
+   if(gmcCentavosAbono(gmcTotalCobrable(v))!==saldoCent+pagadoCent)throw Error('La factura no está cuadrada: total, saldo y abonos no coinciden.');
    if(existentes.length>=500)throw Error('La factura alcanzó el máximo de registros de abonos admitidos para esta etapa.');
    const nuevoAbono=(pagadoCent+monto)/100,nuevoSaldo=(saldoCent-monto)/100;
    tx.update(referencia,{abono:nuevoAbono,saldo:nuevoSaldo,abonosPosteriores:[...existentes,pendiente.abono]});
@@ -7585,6 +7692,10 @@ function gmcResumenParaCerrar(fecha,usuario,usuarioId,tipo){
  abonosCredito:r.abonosCredito,efectivoEsperado:r.efectivoEsperado,sinFormaCobro:r.sinFormaCobro,
  saldoCreditoDia:r.saldoCreditoDia,stockDevuelto:[],devoluciones:[],
  detalleImpresion:detalleVentasImpresionCierre(r.detalleVentas)};
+ if(r.detalleVentas.some(gmcTieneRetencion)){
+  copia.totalFacturado=redondeoCierre(r.detalleVentas.reduce((s,v)=>s+importeCierre(v.total),0));
+  copia.totalRetenido=redondeoCierre(r.detalleVentas.reduce((s,v)=>s+(gmcTieneRetencion(v)?v.retencion.retTotal:0),0));
+ }
  if(tipo==='general')copia.numUsuarios=r.numUsuarios;
  return copia;
 }
@@ -8686,7 +8797,7 @@ async function gmcBancoAplicarPendiente(p){
     const ventaBanco=await tx.get(doc(firestoreGMC,'ventas',idVenta));
     if(!ventaBanco.exists()||ventaBanco.data().anulada===true||ventaBanco.data().devuelta===true||['anulada','devuelta'].includes(ventaBanco.data().estado))return 'origen_obsoleto';
     const vb=ventaBanco.data();
-    const esperado=vb.formaPago==='transferencia'?bancoCentavos(vb.total):vb.formaPago==='mixto'?bancoCentavos(vb.pagoTransferencia):0;
+    const esperado=vb.formaPago==='transferencia'?bancoCentavos(gmcTotalCobrable(vb)):vb.formaPago==='mixto'?bancoCentavos(vb.pagoTransferencia):0;
     if(esperado<=0||esperado!==bancoCentavos(p.registro.valor))return 'origen_obsoleto';
    }
    if(p.tipo==='movimiento'||p.tipo==='gasto'){
@@ -8869,7 +8980,7 @@ window.guardarDepositoCheque=async id=>{
    if((await tx.get(ref)).exists())throw Error('Este cheque ya fue procesado desde otro dispositivo.');
    if(id.startsWith('cheque:venta:')){
     const snap=await tx.get(doc(firestoreGMC,'ventas',c.ventaId)),v=snap.data();
-    if(!snap.exists()||v.anulada===true||v.devuelta===true||['anulada','devuelta'].includes(v.estado)||v.formaPago!=='cheque'||bancoCentavos(v.total)!==bancoCentavos(c.valor)||String(v.bancoCheque||'')!==c.bancoCheque||String(v.numeroCheque||'')!==c.numeroCheque||String(v.titularCheque||'')!==c.titularCheque||String(v.fechaCobroCheque||'')!==c.fechaPrevista)throw Error('El cheque de esta venta cambió. Revise el historial antes de depositar.');
+    if(!snap.exists()||v.anulada===true||v.devuelta===true||['anulada','devuelta'].includes(v.estado)||v.formaPago!=='cheque'||bancoCentavos(gmcTotalCobrable(v))!==bancoCentavos(c.valor)||String(v.bancoCheque||'')!==c.bancoCheque||String(v.numeroCheque||'')!==c.numeroCheque||String(v.titularCheque||'')!==c.titularCheque||String(v.fechaCobroCheque||'')!==c.fechaPrevista)throw Error('El cheque de esta venta cambió. Revise el historial antes de depositar.');
    }
    tx.set(ref,{...registro,creadoServidor:serverTimestamp()});
   });}finally{gmcBancoOcupado=false;}
